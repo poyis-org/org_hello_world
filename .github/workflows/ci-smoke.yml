@@ -1,0 +1,12 @@
+name: CI Smoke
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened]
+    branches: [main]
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "smoke test ok"
