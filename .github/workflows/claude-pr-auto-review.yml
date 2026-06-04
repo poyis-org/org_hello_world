@@ -13,11 +13,46 @@ permissions:
 
 jobs:
   claude-review:
-    uses: poyis-org/org_reuse_workflow/.github/workflows/claude-pr-auto-review.yml@main
-    with:
-      pull_request_number: ${{ github.event.pull_request.number }}
-      repo_owner: ${{ github.repository_owner }}
-      repo_name: ${{ github.event.repository.name }}
-      head_sha: ${{ github.event.pull_request.head.sha }}
-    secrets:
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate CLAUDE_CODE_OAUTH_TOKEN
+        run: |
+          if [ -z "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}" ]; then
+            echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set"
+            exit 1
+          fi
+          echo "CLAUDE_CODE_OAUTH_TOKEN is set"
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Run Claude Code Review
+        id: claude-review
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Review this pull request for code quality, correctness, and security.
+            First, get the diff using `gh pr diff ${{ github.event.pull_request.number }}`.
+            For each issue found, post an inline review comment using `gh api`:
+            gh api repos/${{ github.repository_owner }}/${{ github.event.repository.name }}/pulls/${{ github.event.pull_request.number }}/comments \
+              --method POST \
+              --field body='...' \
+              --field path='...' \
+              --field position=N \
+              --field commit_id='${{ github.event.pull_request.head.sha }}'
+            The `position` is the line number in the unified diff, counting from the first `@@` hunk header (the hunk header line itself is position 1).
+            Do not write comment content to any temporary file first.
+            Respond using English。
+          claude_args: "--max-turns 20 --model claude-opus-4-8 --allowed-tools Bash(gh pr *),Bash(gh api *)"
+
+      - name: Upload execution output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: claude-execution-output
+          path: /home/runner/work/_temp/claude-execution-output.json
+          if-no-files-found: ignore
