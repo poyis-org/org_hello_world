@@ -14,6 +14,7 @@ from mav_link import NAN, Link, M
 URL = os.environ.get("MAVLINK_URL", "udpin:0.0.0.0:14540")
 HEALTH_MSGS = {"SYS_STATUS": 1, "GPS_RAW_INT": 24, "ESTIMATOR_STATUS": 230, "VIBRATION": 241}
 T0 = time.monotonic()
+shown = set()                                            # 目前印出來、還沒消失的問題
 
 
 def log(kind, detail):
@@ -22,7 +23,7 @@ def log(kind, detail):
 
 def watch(link, seconds, stop=None):
     """pump 一段時間，健康問題有出現或消失就印出來；stop() 為真就提早結束。"""
-    shown = set()
+    global shown
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         link.pump(0.5)
@@ -47,6 +48,13 @@ def has_abs_pos(link):
     return bool(est and est.flags & M.ESTIMATOR_POS_HORIZ_ABS)
 
 
+def ready_again(link):
+    """GPS 有 3D 定位、估測器有絕對位置、解鎖前檢查通過。"""
+    ss = link.last.get("SYS_STATUS")
+    return (gps_fix(link) >= 3 and has_abs_pos(link)
+            and ss is not None and healthlib.prearm_ok(ss.onboard_control_sensors_health))
+
+
 def main():
     link = Link(URL, on_event=log)
     link.wait(lambda: link.state == Link.CONNECTED, 30, "飛控心跳")
@@ -67,8 +75,8 @@ def main():
             log("arm", f"解鎖被拒絕：{exc}")
         watch(link, 3)
         link.set_param("SIM_GPS_USED", 10)
-        ok = watch(link, 90, lambda: has_abs_pos(link) and not healthlib.assess(link.last))
-        log("gps", "恢復正常" if ok else "90 秒內沒有完全恢復")
+        ok = watch(link, 90, lambda: ready_again(link))
+        log("gps", "恢復，可以解鎖" if ok else "90 秒內沒有恢復")
 
         print("== 2. 空中：懸停時 GPS 失去定位")
         link.command(M.MAV_CMD_NAV_TAKEOFF, [NAN, 0, 0, NAN, NAN, NAN, NAN], retry_for=30)

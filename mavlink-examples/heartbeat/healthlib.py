@@ -17,7 +17,8 @@ PREARM_CHECK = 0x10000000
 # ESTIMATOR_STATUS_FLAGS（common）與 EKF_STATUS_FLAGS（ardupilotmega）前 10 位元相同
 EST_GOOD = {0x1: "姿態", 0x2: "水平速度", 0x4: "垂直速度", 0x8: "相對水平位置",
             0x10: "絕對水平位置", 0x20: "絕對高度"}
-EST_BAD_PX4 = {0x80: "定點模式（沒有外部位置量測）", 0x400: "GPS 跳點", 0x800: "加速度計異常"}
+# PX4 在「靜止不動」時也會舉 0x80（定點模式），所以 PX4 不把它當問題
+EST_BAD_PX4 = {0x400: "GPS 跳點", 0x800: "加速度計異常"}
 EST_BAD_AP = {0x80: "定點模式（沒有外部位置量測）", 0x400: "EKF 還沒初始化", 0x8000: "GPS 跳點"}
 
 GPS_FIX = {0: "沒有 GPS", 1: "沒有定位", 2: "2D", 3: "3D", 4: "DGPS",

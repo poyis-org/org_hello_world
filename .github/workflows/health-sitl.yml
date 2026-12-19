@@ -133,7 +133,7 @@ jobs:
           cd "$GITHUB_WORKSPACE/mavlink-examples"
           cp heartbeat/healthlib.py heartbeat/health_watch.py ardupilot/
           cd ardupilot
-          (timeout 760 python health_watch.py tcp:127.0.0.1:5762 740 > /tmp/s5/watch.log 2>&1 &)
+          (timeout 760 python -u health_watch.py tcp:127.0.0.1:5762 740 > /tmp/s5/watch.log 2>&1 &)
           timeout 600 python ap_health.py tcp:127.0.0.1:5760 2>&1 | tee /tmp/s5/ap_health.log || true
           echo "===== health_watch.py on tcp:5762 ====="
           cat /tmp/s5/watch.log || true

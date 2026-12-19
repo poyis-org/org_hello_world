@@ -20,6 +20,7 @@ T0 = time.monotonic()
 conn = mavutil.mavlink_connection(URL, source_system=255, source_component=190)
 last = {}
 state = {"mode": None, "armed": None, "sysstat": None}
+shown = set()
 
 
 def log(kind, text):
@@ -56,7 +57,7 @@ def pump(seconds):
 
 
 def watch(seconds, stop=None):
-    shown = set()
+    global shown
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         pump(0.5)
@@ -85,9 +86,11 @@ def command(cmd, *params, wait=5):
 
 
 def set_param(name, value):
+    last.pop("PARAM_VALUE", None)
     conn.mav.param_set_send(1, 1, name.encode(), float(value), M.MAV_PARAM_TYPE_REAL32)
     pump(1)
-    log("param", f"{name} = {value}")
+    echo = last.get("PARAM_VALUE")
+    log("param", f"{name} = {value} (echo {getattr(echo, 'param_id', None)}={getattr(echo, 'param_value', None)})")
 
 
 def ekf_flags():
@@ -149,9 +152,11 @@ def main():
     log("vibe", f"hover: x={v.vibration_x:.2f} y={v.vibration_y:.2f} z={v.vibration_z:.2f} "
                 f"clip={v.clipping_0},{v.clipping_1},{v.clipping_2}" if v else "no VIBRATION")
 
-    print("== 3. accel noise (SIM_ACC1_RND / SIM_ACC2_RND)")
+    print("== 3. vibration (SIM_VIB_FREQ_X/Y/Z + SIM_ACCn_RND)")
     for p in ("SIM_ACC1_RND", "SIM_ACC2_RND", "SIM_ACC3_RND"):
         set_param(p, 30)
+    for p in ("SIM_VIB_FREQ_X", "SIM_VIB_FREQ_Y", "SIM_VIB_FREQ_Z"):
+        set_param(p, 80)
     prev = last.get("VIBRATION")
     for _ in range(8):
         watch(2)
@@ -161,7 +166,7 @@ def main():
                         f"clip={v.clipping_0},{v.clipping_1},{v.clipping_2} +{healthlib.clipping_increase(prev, v)}")
             prev = v
     log("state", ekf_line())
-    for p in ("SIM_ACC1_RND", "SIM_ACC2_RND", "SIM_ACC3_RND"):
+    for p in ("SIM_ACC1_RND", "SIM_ACC2_RND", "SIM_ACC3_RND", "SIM_VIB_FREQ_X", "SIM_VIB_FREQ_Y", "SIM_VIB_FREQ_Z"):
         set_param(p, 0)
     watch(10)
 

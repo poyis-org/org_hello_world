@@ -31,9 +31,10 @@ def test_estimator_good_has_no_problems():
 
 def test_estimator_lost_gps():
     flags = 0x1 | 0x2 | 0x4 | 0x8 | 0x20 | 0x80       # 沒有絕對水平位置、進入定點模式
-    msgs = [t for _, t in h.estimator_problems(flags, {}, h.EST_BAD_PX4)]
-    assert "估測器沒有絕對水平位置" in msgs
-    assert "估測器旗標：定點模式（沒有外部位置量測）" in msgs
+    px4 = [t for _, t in h.estimator_problems(flags, {}, h.EST_BAD_PX4)]
+    assert px4 == ["估測器沒有絕對水平位置"]          # PX4 靜止時也舉 0x80，不算問題
+    ap = [t for _, t in h.estimator_problems(flags, {}, h.EST_BAD_AP)]
+    assert ap == ["估測器沒有絕對水平位置", "估測器旗標：定點模式（沒有外部位置量測）"]
 
 
 def test_estimator_ratio_rejected():
