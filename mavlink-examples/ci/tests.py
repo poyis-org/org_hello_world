@@ -274,6 +274,22 @@ ROS2 = [
 ]
 GROUPS["ros2"] = ROS2
 
+# Round 3: find where MAVROS (apt ros-humble-mavros) puts its topics, and retry with namespace:=mavros
+MAVROS_NS = in_ros("ros2 launch mavros px4.launch fcu_url:=udp://:14540@127.0.0.1:14580 namespace:=mavros")
+ROS2_MAVROS = [
+    dict(name="mavros_topics_default", dir="tools_compare", doc="pymavlink、MAVSDK、MAVROS 怎麼選", helpers=[MAVROS], helper_delay=20,
+         cmd=in_ros("ros2 launch mavros px4.launch --show-args; ros2 pkg xml mavros | grep -m1 version; "
+                    "ros2 topic list | grep -iE \"state|arming|set_mode|battery\"; ros2 service list | grep -iE \"arming|set_mode\""),
+         post=KILL_ROS, timeout=60),
+    dict(name="mavros_takeoff_ns", dir="tools_compare", doc="pymavlink、MAVSDK、MAVROS 怎麼選", helpers=[MAVROS_NS], helper_delay=20,
+         cmd=in_ros("ros2 topic list | grep -iE \"mavros/(state|cmd)\"; timeout 15 ros2 topic echo --once /mavros/state; "
+                    "timeout -s INT 60 python3 mavros_takeoff.py; sleep 8; timeout 10 ros2 topic echo --once /mavros/state"),
+         post=KILL_ROS, timeout=120),
+    dict(name="mavros_heartbeat_ns", dir="heartbeat", doc="心跳與斷線處理深入", helpers=[MAVROS_NS], helper_delay=20,
+         cmd=in_ros("timeout -s INT 30 python3 hb_mavros.py"), post=KILL_ROS, timeout=50),
+]
+GROUPS["ros2_mavros"] = ROS2_MAVROS
+
 # Camera & gimbal: needs a PX4 build with Gazebo Harmonic (gz_x500_gimbal), see the extra workflow.
 BIN = "$PX4_DIR/build/px4_sitl_default/bin"
 GZ = dict(model="gz_x500_gimbal")

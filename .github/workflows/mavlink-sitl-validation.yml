@@ -84,7 +84,7 @@ jobs:
           ninja -C build
           sudo ninja -C build install
       - name: ROS 2 Humble container
-        if: matrix.group == 'ros2'
+        if: startsWith(matrix.group, 'ros2')
         run: bash ci/ros_setup.sh
       - name: Run examples
         run: python3 ci/runner.py ${{ matrix.group }} --out results
