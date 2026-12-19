@@ -1,0 +1,2 @@
+# ArduPilot SITL 時間同步測試：上鎖時也記日誌，才看得到 TSYN
+LOG_DISARMED 1

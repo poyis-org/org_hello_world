@@ -1,0 +1,151 @@
+name: Time sync examples on PX4 v1.17.0 and ArduCopter 4.6.3 SITL
+
+on:
+  push:
+    branches: [claude/project-thread-i9lznc]
+    paths: ["mavlink-examples/timesync/**", "mavlink-examples/ci/**", ".github/workflows/timesync-sitl.yml"]
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: "JSON list of groups to run"
+        default: '["timesync","timesync_ros"]'
+
+permissions:
+  contents: read
+
+env:
+  PX4_DIR: /home/runner/PX4-Autopilot
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CCACHE_DIR: /home/runner/.ccache
+    steps:
+      - name: Clone PX4 v1.17.0 (as in the SITL tutorial)
+        run: >
+          git clone --recursive --depth 1 --shallow-submodules
+          --branch v1.17.0 https://github.com/PX4/PX4-Autopilot.git "$PX4_DIR"
+      - name: Install build tools (SITL only, no Gazebo)
+        run: |
+          bash "$PX4_DIR/Tools/setup/ubuntu.sh" --no-nuttx --no-sim-tools
+          sudo apt-get install -y bc
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-px4-v1.17.0-${{ github.run_id }}
+          restore-keys: ccache-px4-v1.17.0-
+      - name: Build PX4 SITL
+        run: make -C "$PX4_DIR" px4_sitl
+      - name: Package build
+        run: tar czf px4-sitl.tgz -C "$PX4_DIR" build/px4_sitl_default/bin build/px4_sitl_default/etc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: px4-sitl-build
+          path: px4-sitl.tgz
+          retention-days: 3
+
+  examples:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(github.event.inputs.groups || '["timesync","timesync_ros"]') }}
+    defaults:
+      run:
+        working-directory: mavlink-examples
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: px4-sitl-build
+          path: /home/runner
+      - name: Unpack PX4 build
+        run: mkdir -p "$PX4_DIR" && tar xzf /home/runner/px4-sitl.tgz -C "$PX4_DIR" && ls "$PX4_DIR/build/px4_sitl_default/bin" | head
+      - name: Python packages used by the tutorials
+        run: |
+          sudo apt-get install -y bc
+          python3 -m pip install --break-system-packages pymavlink pytest pyulog
+          echo "== pip index versions mavsdk-grpc ==" ; python3 -m pip index versions mavsdk-grpc || true
+          echo "== pip index versions mavsdk ==" ; python3 -m pip index versions mavsdk || true
+          python3 -m pip install --break-system-packages mavsdk-grpc || echo "::warning title=mavsdk-grpc::pip install mavsdk-grpc failed"
+          python3 -m pip list 2>/dev/null | grep -iE "mavsdk|pymavlink|pyulog|grpc|protobuf"
+      - name: ROS 2 Humble container
+        if: matrix.group == 'timesync_ros'
+        run: bash ci/ros_setup.sh
+      - name: Run examples
+        run: python3 ci/runner.py ${{ matrix.group }} --out results
+      - name: Annotate results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          for f in pathlib.Path("results").glob("*/results.json"):
+              for r in json.loads(f.read_text()):
+                  log = pathlib.Path(f.parent, r["name"], "output.log").read_text(errors="replace").strip().splitlines()
+                  tail = "%0A".join(l.replace("%", "%25").replace("\r", "") for l in log[-25:])
+                  kind = "notice" if r["status"] in ("PASS", "RAN_UNTIL_TIMEOUT", "EXITED_0") else "warning"
+                  print(f"::{kind} title={r['name']} {r['status']} rc={r['rc']} {r['seconds']}s::{tail}")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.group }}
+          path: mavlink-examples/results
+
+  ardupilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      AP_DIR: /home/runner/ardupilot
+      AP_REF: Copter-4.6.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone ArduPilot
+        run: |
+          git clone --depth 1 --branch "$AP_REF" https://github.com/ArduPilot/ardupilot.git "$AP_DIR"
+          cd "$AP_DIR"
+          for m in modules/waf modules/mavlink modules/DroneCAN/DSDL modules/DroneCAN/pydronecan modules/DroneCAN/dronecan_dsdlc modules/DroneCAN/libcanard modules/littlefs modules/lwip modules/Micro-XRCE-DDS-Client modules/Micro-CDR; do
+            if git config -f .gitmodules --get-regexp path | grep -q " $m$"; then git submodule update --init --recursive --depth 1 "$m"; else echo "skip $m (not in this tag)"; fi
+          done
+          grep THISFIRMWARE ArduCopter/version.h
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python build tools
+        run: pip install empy==3.3.4 pexpect future lxml dronecan pymavlink setuptools
+      - name: Build ArduCopter SITL
+        run: |
+          cd "$AP_DIR"
+          ./waf configure --board sitl
+          ./waf copter
+      - name: Use pymavlink built from this ArduPilot's own message definitions
+        run: |
+          cd "$AP_DIR/modules/mavlink/pymavlink"
+          MDEF="$AP_DIR/modules/mavlink/message_definitions" pip install --force-reinstall --no-deps .
+          python -c "from pymavlink.dialects.v20 import ardupilotmega as m; print('TIMESYNC fields', m.MAVLink_timesync_message.fieldnames)"
+      - name: Time sync against ArduCopter SITL
+        run: |
+          mkdir -p /tmp/s4 && cd /tmp/s4
+          "$AP_DIR/build/sitl/bin/arducopter" --model + --speedup 1 -w \
+            --defaults "$AP_DIR/Tools/autotest/default_params/copter.parm,$GITHUB_WORKSPACE/mavlink-examples/timesync/ap_extra.parm" -I0 > sitl.log 2>&1 &
+          sleep 8
+          cd "$GITHUB_WORKSPACE/mavlink-examples/timesync"
+          timeout 120 python mavlink_timesync.py tcp:127.0.0.1:5760 --seconds 45 --request-system-time --csv ap.csv 2>&1 | tee /tmp/s4/ts.log || true
+          python - <<'PY'
+          from pymavlink import mavutil
+          m = mavutil.mavlink_connection('tcp:127.0.0.1:5760', source_system=1, source_component=191)
+          m.wait_heartbeat(timeout=20)
+          for name in ('RTC_TYPES', 'RTC_TZ_MIN', 'SR0_EXTRA3', 'LOG_DISARMED', 'VISO_DELAY_MS'):
+              m.mav.param_request_read_send(m.target_system, m.target_component, name.encode(), -1)
+              msg = m.recv_match(type='PARAM_VALUE', blocking=True, timeout=5)
+              print('PARAM', name, None if msg is None else (msg.param_id, msg.param_value))
+          PY
+          kill %1 || true; sleep 3
+          ls -la /tmp/s4/logs || true
+          LOG=$(ls -t /tmp/s4/logs/*.BIN | head -1)
+          mavlogdump.py --types TSYN "$LOG" | head -20 || true
+          echo "TSYN count: $(mavlogdump.py --types TSYN "$LOG" | wc -l)"

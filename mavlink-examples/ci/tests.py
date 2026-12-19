@@ -432,3 +432,50 @@ CUSTOM_MSG_PX4 = [
          timeout=60),
 ]
 GROUPS["custom_msg_px4"] = CUSTOM_MSG_PX4
+
+# ---------------------------------------------------------------------------
+# 時間同步（ROS 2 深入「時間戳」一節、Offboard 深入「時間戳與時間同步」一節）
+# ---------------------------------------------------------------------------
+LISTEN = f"{BIN}/px4-listener --instance 0"
+SHOW_TS = (f"echo \"== $(date +%T) vehicle_visual_odometry\"; {LISTEN} vehicle_visual_odometry | grep -E 'timestamp|quality';"
+           f" echo \"== $(date +%T) timesync_status\"; {LISTEN} timesync_status")
+NEWEST_ULOG = "$(ls -t $PX4_DIR/build/px4_sitl_default/rootfs/0/log/*/*.ulg | head -1)"
+CLOSE_LOG = [f"{BIN}/px4-logger --instance 0 off; sleep 3"]
+
+TIMESYNC = [
+    dict(name="ts_unit", dir="timesync", doc="時間同步（tslib）", sitl=False,
+         cmd="python3 -m pytest -v test_tslib.py", timeout=60),
+    # 機上電腦不回應 PX4 的 TIMESYNC：PX4 一直沒收斂，ODOMETRY 的 timestamp_sample 就是收到時間
+    dict(name="ts_mavlink_noreply", dir="timesync", doc="Offboard 控制深入（時間同步）",
+         helpers=[f"sleep 25; {SHOW_TS}"],
+         cmd="python3 mavlink_timesync.py --seconds 35 --no-reply --probe-odometry 30", timeout=80),
+    # 機上電腦回應：PX4 要 500 個樣本（10 Hz 約 50 秒）才收斂，之後 timestamp_sample 比 timestamp 早約 30 ms
+    dict(name="ts_mavlink_reply", dir="timesync", doc="Offboard 控制深入（時間同步）",
+         helpers=[f"for s in 20 25 15 15; do sleep $s; {SHOW_TS}; done",
+                  f"sleep 30; {PX4C} takeoff; sleep 20; {PX4C} land"],
+         cmd="python3 mavlink_timesync.py --seconds 85 --csv onboard.csv --probe-odometry 30",
+         post=CLOSE_LOG + [f"python3 ulog_align.py {NEWEST_ULOG} onboard.csv --out aligned.csv; head -3 aligned.csv"],
+         timeout=130, collect=["onboard.csv"]),
+]
+GROUPS["timesync"] = TIMESYNC
+
+AGENT_TS = in_ros("MicroXRCEAgent udp4 -p 8888")
+KILL_TS = KILL_ROS + ["docker exec ros pkill -INT -f ros_latency || true"]
+DDS_RESTART_SYNCT0 = [f"{BIN}/px4-param --instance 0 set UXRCE_DDS_SYNCT 0",
+                      f"{BIN}/px4-uxrce_dds_client --instance 0 stop; sleep 1",
+                      f"{BIN}/px4-uxrce_dds_client --instance 0 start -t udp -p 8888"]
+TIMESYNC_ROS = [
+    dict(name="ts_dds_synct1", dir="timesync", doc="MAVLink 與 ROS 2 深入（時間戳）", helpers=[AGENT_TS], helper_delay=15,
+         cmd=in_ros("python3 ros_latency.py dds --seconds 25"),
+         post=[f"grep -E 'synchronized|timesync|time sync' $TEST_LOGDIR/px4_0.log | head", f"{LISTEN} timesync_status"]
+              + CLOSE_LOG + [f"python3 ulog_align.py {NEWEST_ULOG}"] + KILL_TS, timeout=70),
+    dict(name="ts_dds_synct0", dir="timesync", doc="MAVLink 與 ROS 2 深入（時間戳）", helpers=[AGENT_TS], helper_delay=15,
+         after_sitl=DDS_RESTART_SYNCT0,
+         cmd=in_ros("python3 ros_latency.py dds --seconds 20"),
+         post=[f"{LISTEN} timesync_status"] + KILL_TS, timeout=70),
+    dict(name="ts_mavros", dir="timesync", doc="MAVLink 與 ROS 2 深入（時間戳）", helpers=[MAVROS_NS], helper_delay=20,
+         cmd=in_ros("python3 ros_latency.py mavros --seconds 70; timeout 10 ros2 topic echo --once /mavros/time_reference;"
+                    " ros2 param get /mavros/time timesync_rate; ros2 param get /mavros/time system_time_rate"),
+         post=[f"{LISTEN} timesync_status"] + KILL_TS, timeout=120),
+]
+GROUPS["timesync_ros"] = TIMESYNC_ROS
