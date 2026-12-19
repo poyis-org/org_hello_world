@@ -53,14 +53,14 @@ def main():
 
     # 2. AVAILABLE_MODES
     t0 = time.time()
-    r = link.command(M.MAV_CMD_REQUEST_MESSAGE, (M.MAVLINK_MSG_ID_AVAILABLE_MODES, 0, 0, 0, 0, 0, 0))
+    r = link.command(M.MAV_CMD_REQUEST_MESSAGE, (435, 0, 0, 0, 0, 0, 0))
     link.pump(5)
     modes = link.since(t0, {"AVAILABLE_MODES"})
     result("AVAILABLE_MODES (PARAMS stream 0)", f"{res_name(r)}; {len(modes)} msgs: " + ", ".join(
         f"{x.custom_mode}={x.mode_name}/std{x.standard_mode}" for x in modes[:30]))
-    link.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, (M.MAVLINK_MSG_ID_AVAILABLE_MODES, 50000, 0, 0, 0, 0, 0))
+    link.command(M.MAV_CMD_SET_MESSAGE_INTERVAL, (435, 50000, 0, 0, 0, 0, 0))
     t0 = time.time()
-    r = link.command(M.MAV_CMD_REQUEST_MESSAGE, (M.MAVLINK_MSG_ID_AVAILABLE_MODES, 0, 0, 0, 0, 0, 0))
+    r = link.command(M.MAV_CMD_REQUEST_MESSAGE, (435, 0, 0, 0, 0, 0, 0))
     link.pump(5)
     modes = link.since(t0, {"AVAILABLE_MODES"})
     seen = {}

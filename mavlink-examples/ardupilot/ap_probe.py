@@ -249,7 +249,8 @@ def main():
     m.mav.param_set_send(m.target_system, m.target_component, b"NO_SUCH_PARAM", 1, M.MAV_PARAM_TYPE_REAL32)
     got = link.pump(2)
     result("PARAM_SET unknown name", ",".join(sorted({x.get_type() for x in got} & {"PARAM_VALUE", "PARAM_ERROR", "STATUSTEXT"})) or "nothing")
-    for name in ("MAV_SYSID", "MAV_GCS_SYSID", "SYSID_THISMAV", "MAV1_EXTRA1", "SR0_EXTRA1", "FS_GCS_ENABLE",
+    for name in ("MAV_SYSID", "MAV_GCS_SYSID", "SYSID_THISMAV", "SYSID_MYGCS", "SYSID_ENFORCE", "MAV1_EXTRA1", "SR0_EXTRA1",
+                 "ARMING_CHECK", "FENCE_ALT_MAX_TP", "FENCE_MARGIN_XY", "SIM_GPS_DISABLE", "SIM_GPS1_ENABLE", "FS_GCS_ENABLE",
                  "FS_GCS_TIMEOUT", "GUID_TIMEOUT", "FENCE_ACTION", "FENCE_TYPE", "RALLY_LIMIT_KM", "ARMING_SKIPCHK"):
         m.mav.param_request_read_send(m.target_system, m.target_component, name.encode(), -1)
         pv = link.wait({"PARAM_VALUE"}, 2, lambda x, n=name: x.param_id == n)

@@ -24,7 +24,7 @@ def main():
     link.pump(2)
 
     # AVAILABLE_MODES with the pymavlink built from ArduPilot's own message definitions
-    r = link.command(M.MAV_CMD_REQUEST_MESSAGE, (M.MAVLINK_MSG_ID_AVAILABLE_MODES, 0, 0, 0, 0, 0, 0))
+    r = link.command(M.MAV_CMD_REQUEST_MESSAGE, (435, 0, 0, 0, 0, 0, 0))
     modes = link.pump(4, {"AVAILABLE_MODES"})
     result("AVAILABLE_MODES", f"{res_name(r)}; {len(modes)} msgs; " + ", ".join(
         f"{x.custom_mode}={x.mode_name}/std{x.standard_mode}/prop{x.properties}" for x in modes))

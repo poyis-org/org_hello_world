@@ -1,10 +1,14 @@
-name: ArduPilot differences probe (ArduCopter 4.7.3 SITL)
+name: ArduPilot differences probe (ArduCopter SITL)
 
 on:
   push:
     branches: [claude/project-thread-vdlkr7]
     paths: ["mavlink-examples/ardupilot/**", ".github/workflows/ardupilot-sitl-probe.yml"]
   workflow_dispatch:
+    inputs:
+      ap_ref:
+        description: "ArduPilot tag"
+        default: "Copter-4.6.3"
 
 permissions:
   contents: read
@@ -12,16 +16,18 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
       AP_DIR: /home/runner/ardupilot
+      AP_REF: ${{ github.event.inputs.ap_ref || 'Copter-4.6.3' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Clone ArduPilot Copter-4.7.3
+      - name: Clone ArduPilot
         run: |
-          git clone --depth 1 --branch Copter-4.7.3 https://github.com/ArduPilot/ardupilot.git "$AP_DIR"
+          git clone --depth 1 --branch "$AP_REF" https://github.com/ArduPilot/ardupilot.git "$AP_DIR"
           cd "$AP_DIR"
-          git submodule update --init --recursive --depth 1 modules/waf modules/mavlink modules/DroneCAN/DSDL modules/DroneCAN/pydronecan modules/DroneCAN/dronecan_dsdlc modules/DroneCAN/libcanard modules/littlefs modules/lwip modules/Micro-XRCE-DDS-Client modules/Micro-CDR
+          git submodule update --init --recursive --depth 1 modules/waf modules/mavlink modules/DroneCAN/DSDL modules/DroneCAN/pydronecan modules/DroneCAN/dronecan_dsdlc modules/DroneCAN/libcanard modules/littlefs modules/lwip modules/Micro-XRCE-DDS-Client modules/Micro-CDR || true
+          grep THISFIRMWARE ArduCopter/version.h
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -32,31 +38,38 @@ jobs:
           cd "$AP_DIR"
           ./waf configure --board sitl
           ./waf copter
-      - name: Use pymavlink built from ArduPilot's own message definitions
+      - name: Use pymavlink built from this ArduPilot's own message definitions
         run: |
           cd "$AP_DIR/modules/mavlink/pymavlink"
           MDEF="$AP_DIR/modules/mavlink/message_definitions" pip install --force-reinstall --no-deps .
           python -c "from pymavlink.dialects.v20 import all as m; print('AVAILABLE_MODES in all', hasattr(m,'MAVLINK_MSG_ID_AVAILABLE_MODES'))"
-      - name: Run SITL and probe 3 (param pacing, modes, camera, gimbal, routing)
+      - name: Probe 1 (basics, signing, guided, mission, failsafe)
         run: |
-          mkdir -p /tmp/sitl2 && cd /tmp/sitl2
+          mkdir -p /tmp/s1 && cd /tmp/s1
+          "$AP_DIR/build/sitl/bin/arducopter" --model + --speedup 1 -w \
+            --defaults "$AP_DIR/Tools/autotest/default_params/copter.parm" -I0 > sitl.log 2>&1 &
+          sleep 5
+          cd "$GITHUB_WORKSPACE/mavlink-examples/ardupilot"
+          timeout 900 python ap_probe.py 2>&1 | tee /tmp/s1/probe1.log || true
+          echo "==== RESULTS1"; grep '^RESULT' /tmp/s1/probe1.log || true
+          kill %1 || true; sleep 2
+      - name: Probe 2 (FTP CRC, logs, mission files)
+        run: |
+          mkdir -p /tmp/s2 && cd /tmp/s2
           "$AP_DIR/build/sitl/bin/arducopter" --model + --speedup 1 -w \
             --defaults "$AP_DIR/Tools/autotest/default_params/copter.parm,$GITHUB_WORKSPACE/mavlink-examples/ardupilot/ap_extra.parm" -I0 > sitl.log 2>&1 &
           sleep 5
           cd "$GITHUB_WORKSPACE/mavlink-examples/ardupilot"
-          timeout 900 python ap_probe3.py 2>&1 | tee /tmp/sitl2/probe3.log || true
-          echo "==== RESULTS3"; grep '^RESULT' /tmp/sitl2/probe3.log || true
-          ls -la /tmp/sitl2 /tmp/sitl2/logs 2>/dev/null || true
-          kill %1 || true
-      - name: Run SITL and probe
-        if: false
+          timeout 900 python ap_probe2.py 2>&1 | tee /tmp/s2/probe2.log || true
+          echo "==== RESULTS2"; grep '^RESULT' /tmp/s2/probe2.log || true
+          kill %1 || true; sleep 2
+      - name: Probe 3 (param pacing, modes, camera, gimbal, routing)
         run: |
-          mkdir -p /tmp/sitl && cd /tmp/sitl
+          mkdir -p /tmp/s3 && cd /tmp/s3
           "$AP_DIR/build/sitl/bin/arducopter" --model + --speedup 1 -w \
-            --defaults "$AP_DIR/Tools/autotest/default_params/copter.parm" -I0 > sitl.log 2>&1 &
+            --defaults "$AP_DIR/Tools/autotest/default_params/copter.parm,$GITHUB_WORKSPACE/mavlink-examples/ardupilot/ap_extra.parm" -I0 > sitl.log 2>&1 &
           sleep 5
-          pip show pymavlink | head -2
-          timeout 900 python "$GITHUB_WORKSPACE/mavlink-examples/ardupilot/ap_probe.py" 2>&1 | tee probe.log || true
-          echo "==== RESULTS"; grep '^RESULT' probe.log || true
-          echo "==== SITL log tail"; tail -40 sitl.log
-          ls -la /tmp/sitl /tmp/sitl/logs 2>/dev/null || true
+          cd "$GITHUB_WORKSPACE/mavlink-examples/ardupilot"
+          timeout 900 python ap_probe3.py 2>&1 | tee /tmp/s3/probe3.log || true
+          echo "==== RESULTS3"; grep '^RESULT' /tmp/s3/probe3.log || true
+          kill %1 || true
