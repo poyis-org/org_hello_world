@@ -93,7 +93,7 @@ class Link:
         self.last[kind] = msg
         if kind == "PARAM_VALUE":
             # 依名字另存一份：PX4 改完參數約 5 ms 後，會把還沒存檔的參數再廣播一輪，
-            # 「最新一則 PARAM_VALUE」常常已經是別的參數（2026-12-19 在 v1.17 SITL 實測）
+            # 「最新一則 PARAM_VALUE」常常已經是別的參數（2026-12-19 在 v1.17.0 SITL 實測）
             pid = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode("ascii", "ignore")
             self.last["PARAM_VALUE " + pid.rstrip("\x00")] = msg
         if kind == "STATUSTEXT":

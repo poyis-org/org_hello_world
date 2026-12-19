@@ -479,3 +479,28 @@ TIMESYNC_ROS = [
          post=[f"{LISTEN} timesync_status"] + KILL_TS, timeout=120),
 ]
 GROUPS["timesync_ros"] = TIMESYNC_ROS
+
+# 估測器與感測器健康（心跳入門、深入）
+PARAM = f"{BIN}/px4-param --instance 0"
+HEALTH = [
+    dict(name="health_unit", dir="heartbeat", doc="心跳與斷線處理深入（健康）", sitl=False,
+         cmd="python3 -m pytest -v test_healthlib.py", timeout=60),
+    # 入門篇：地面上讓 SIH 的 GPS 失去定位，再從 pxh 試著解鎖
+    dict(name="health_watch_gps_fix", dir="heartbeat", doc="心跳與斷線處理入門（健康）",
+         helpers=[f"sleep 15; {PARAM} set SIM_GPS_USED 0; sleep 15; {PX4C} arm; sleep 10;"
+                  f" {LISTEN} estimator_status_flags | grep -E 'cs_gnss_pos|cs_inertial_dead|fs_bad' ;"
+                  f" {LISTEN} failsafe_flags | grep -E 'position_invalid|velocity_invalid' ;"
+                  f" {PARAM} set SIM_GPS_USED 10"],
+         cmd="python3 health_watch.py udpin:0.0.0.0:14540 90",
+         post=[f"{PARAM} show COM_ARM_WO_GPS", f"{PARAM} show COM_POS_FS_EPH", f"{PARAM} show EKF2_GPS_CHECK",
+               f"{PARAM} show SYS_HAS_GPS", f"{PARAM} show EKF2_NOAID_TOUT"], timeout=120),
+    # 整個模擬 GPS 停掉：GPS_RAW_INT 改送「沒有 GPS」
+    dict(name="health_watch_gps_stop", dir="heartbeat", doc="心跳與斷線處理入門（健康）",
+         helpers=[f"sleep 15; {BIN}/px4-sensor_gps_sim --instance 0 stop; sleep 25;"
+                  f" {BIN}/px4-sensor_gps_sim --instance 0 start"],
+         cmd="python3 health_watch.py udpin:0.0.0.0:14540 70", timeout=100),
+    # 深入篇：地面與空中各失去定位一次
+    dict(name="health_sensor_faults", dir="heartbeat", doc="心跳與斷線處理深入（健康）",
+         cmd="python3 test_sensor_faults.py", timeout=600),
+]
+GROUPS["health"] = HEALTH
