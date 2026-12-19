@@ -1,5 +1,5 @@
 #!/bin/bash
-# Apply the PX4 side of 自訂 MAVLink 訊息入門 (第五步) to a PX4 v1.17 tree.
+# Apply the PX4 side of 自訂 MAVLink 訊息入門 (第五步) to a PX4 v1.17.0 tree.
 set -ex
 EX="$(cd "$(dirname "$0")/.." && pwd)/custom_msg"
 cd "$PX4_DIR"

@@ -93,7 +93,7 @@ def download(conn, uri):
     try:
         return ftp.read_file(path)
     except FtpError as e:
-        # 路徑前面要不要加 '/'，我沒有在 v1.17 原始碼確認；找不到就換一種再試
+        # 路徑前面要不要加 '/'，我沒有在 v1.17.0 原始碼確認；找不到就換一種再試
         if e.code == ERR_NOT_FOUND and not path.startswith('/'):
             return ftp.read_file('/' + path)
         raise
@@ -134,7 +134,7 @@ def main():
         packed = download(conn, uri)
         raw = read_maybe_xz(packed)
         print(f'  下載 {len(packed)} B（解壓後 {len(raw)} B），{time.monotonic() - t0:.1f} 秒')
-        # 總表的 file_crc 是對 JSON 原文算的（2026-12-19 在 v1.17 SITL 實測）；兩種都比，印出哪個對得上
+        # 總表的 file_crc 是對 JSON 原文算的（2026-12-19 在 v1.17.0 SITL 實測）；兩種都比，印出哪個對得上
         hit = 'JSON 原文' if mav_crc32(raw) == crc else ('壓縮檔' if mav_crc32(packed) == crc else '都不符')
         print(f'  CRC 比對：{hit}')
         cache.put(0, crc, raw)
@@ -166,8 +166,8 @@ def main():
             if data is None:
                 print(f'  {name}：全部網址都失敗')
                 continue
-            # 各類檔案的 fileCrc 是對 .xz 壓縮檔算的（v1.17 的 CMakeLists 傳給 generate_component_general.py 的是 .xz 檔），
-            # 總表自己的 file_crc 才是對 JSON 原文算的（2026-12-19 在 v1.17 SITL 實測）
+            # 各類檔案的 fileCrc 是對 .xz 壓縮檔算的（v1.17.0 的 CMakeLists 傳給 generate_component_general.py 的是 .xz 檔），
+            # 總表自己的 file_crc 才是對 JSON 原文算的（2026-12-19 在 v1.17.0 SITL 實測）
             got = mav_crc32(packed)
             ok = '相符' if got == fcrc else f'不符（算出 0x{got:08x}）'
             print(f'  {name}：CRC {ok}')

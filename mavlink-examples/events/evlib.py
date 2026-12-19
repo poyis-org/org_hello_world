@@ -1,6 +1,6 @@
 """evlib.py：PX4 事件介面的純計算部分（不需要 pymavlink）。
 
-- event_id()：照 PX4 v1.17 events.h 的算法，從事件名稱算出 32 位元 ID
+- event_id()：照 PX4 v1.17.0 events.h 的算法，從事件名稱算出 32 位元 ID
 - split_id() / split_log_levels()：拆 ID 和 log_levels
 - decode_args()：把 EVENT.arguments 依型別清單解開（小端、無填充）
 - EventMetadata：讀 all_events.json(.xz) 或 common.json，查 ID、套用文字

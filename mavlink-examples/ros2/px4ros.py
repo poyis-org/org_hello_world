@@ -60,7 +60,7 @@ def split_versioned(name):
 
 
 def namespace_for(instance=0, ns_idx=-1, explicit=None):
-    """PX4 會用的命名空間，照 v1.17 的優先順序：
+    """PX4 會用的命名空間，照 v1.17.0 的優先順序：
     1. 啟動時給 -n（SITL 的 rcS 在 instance > 0 時給 px4_<instance>，
        或用環境變數 PX4_UXRCE_DDS_NS 覆寫）
     2. 沒給 -n 時看 UXRCE_DDS_NS_IDX：0～9999 -> 'uav_<idx>'

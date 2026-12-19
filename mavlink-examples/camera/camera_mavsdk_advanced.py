@@ -1,4 +1,4 @@
-"""MAVSDK 進階：雲台速度與 ROI、相機設定、定時拍照、儲存與串流（2026-12-19 用 mavsdk-grpc 4.5.0 在 PX4 v1.17 SITL 跑過雲台部分；模擬裡沒有 v2 相機，相機部分沒走到）"""
+"""MAVSDK 進階：雲台速度與 ROI、相機設定、定時拍照、儲存與串流（2026-12-19 用 mavsdk-grpc 4.5.0 在 PX4 v1.17.0 SITL 跑過雲台部分；模擬裡沒有 v2 相機，相機部分沒走到）"""
 import asyncio
 
 from mavsdk_grpc import System

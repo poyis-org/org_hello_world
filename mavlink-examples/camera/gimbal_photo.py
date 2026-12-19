@@ -1,4 +1,4 @@
-"""用 pymavlink 把雲台轉到朝下並拍一張照片（2026-12-19 在 PX4 v1.17 SITL 驗證）"""
+"""用 pymavlink 把雲台轉到朝下並拍一張照片（2026-12-19 在 PX4 v1.17.0 SITL 驗證）"""
 import math
 import os
 import time
@@ -39,7 +39,7 @@ while time.time() < end:
 print("找到的相機元件：", sorted(cameras) or "沒有")
 
 # 2. 拿雲台控制權：param1、param2 填自己的系統、元件編號
-#    （PX4 v1.17 把 -2 當成「飛控自己」，填 -2 之後雲台指令會被拒，2026-12-19 在 SITL 實測）
+#    （PX4 v1.17.0 把 -2 當成「飛控自己」，填 -2 之後雲台指令會被拒，2026-12-19 在 SITL 實測）
 r = command(AP, C.MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE,
             master.source_system, master.source_component, -1, -1, 0, 0, 0)
 print("拿控制權：", r)

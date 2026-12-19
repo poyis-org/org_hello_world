@@ -1,4 +1,4 @@
-name: MAVLink tutorial examples on PX4 v1.17 SITL
+name: MAVLink tutorial examples on PX4 v1.17.0 SITL
 
 on:
   push:

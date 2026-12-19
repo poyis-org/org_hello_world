@@ -17,10 +17,10 @@ from px4ros import ip_to_param, namespace_for, param_to_ip
 
 ERROR, WARN, INFO = 'ERROR', 'WARN', 'INFO'
 
-# v1.17 參數預設值（module.yaml / mavlink_params.c / Tools/serial/generate_config.py）
+# v1.17.0 參數預設值（module.yaml / mavlink_params.c / Tools/serial/generate_config.py）
 DEFAULTS = {
     'MAV_0_CONFIG': 'TELEM1',
-    'MAV_1_CONFIG': '',            # v1.17 預設停用（module.yaml 註解：省 RAM）
+    'MAV_1_CONFIG': '',            # v1.17.0 預設停用（module.yaml 註解：省 RAM）
     'MAV_2_CONFIG': '',
     'UXRCE_DDS_CFG': '',           # 實機預設不啟用；SITL 由 rcS 直接用 UDP 啟動
     'UXRCE_DDS_KEY': 1,
@@ -115,7 +115,7 @@ def check(plan):
         # 7. 參數、任務、日誌、MAVFTP 不在 dds_topics.yaml 裡
         for need in ('params', 'mission', 'logs', 'ftp'):
             if uses.get(need) == 'dds':
-                add(ERROR, name, f'{need} 不能走 uXRCE-DDS（v1.17 的 dds_topics.yaml 沒有這些主題），要走 MAVLink')
+                add(ERROR, name, f'{need} 不能走 uXRCE-DDS（v1.17.0 的 dds_topics.yaml 沒有這些主題），要走 MAVLink')
 
         # 8. 多機：sysid、命名空間、session key
         sysid = _p(v, 'MAV_SYS_ID')

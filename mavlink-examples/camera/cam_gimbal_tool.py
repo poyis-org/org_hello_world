@@ -98,7 +98,7 @@ class CamGimbalTool:
         return info
 
     def take_control(self):
-        # 填自己的系統、元件編號；PX4 v1.17 把 -2 當成「飛控自己」（2026-12-19 實測）
+        # 填自己的系統、元件編號；PX4 v1.17.0 把 -2 當成「飛控自己」（2026-12-19 實測）
         return self.command(self.ap, C.MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE,
                             self.m.source_system, self.m.source_component, -1, -1, 0, 0, self.gimbal_id)
 

@@ -1,5 +1,5 @@
 import os
-os.environ['MAVLINK20'] = '1'        # PX4 v1.17 預設講 MAVLink 2
+os.environ['MAVLINK20'] = '1'        # PX4 v1.17.0 預設講 MAVLink 2
 from pymavlink import mavutil
 
 # 1. 連線：聽 PX4 送來的封包
