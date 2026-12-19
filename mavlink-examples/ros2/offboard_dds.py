@@ -25,7 +25,7 @@ SOURCE_COMPONENT = 191     # MAV_COMP_ID_ONBOARD_COMPUTER；ACK 會回到這個�
 
 
 def versioned(base, msg_class):
-    v = msg_class.MESSAGE_VERSION
+    v = getattr(msg_class, 'MESSAGE_VERSION', 0)   # 沒有版本號的訊息類別沒有這個屬性
     return f'{base}_v{v}' if v else base
 
 

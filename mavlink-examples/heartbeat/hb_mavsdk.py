@@ -1,5 +1,5 @@
 import asyncio
-from mavsdk import System
+from mavsdk_grpc import System
 
 async def watch_link(drone):
     async for state in drone.core.connection_state():

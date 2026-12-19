@@ -60,8 +60,8 @@ GEOFENCE_HEARTBEAT = [
          cmd="python3 fence_rally_upload.py && python3 fly_out.py", timeout=400),
     # hb_monitor.py: typing p + Enter stops/starts the GCS heartbeat
     dict(name="heartbeat_monitor", dir="heartbeat", doc="心跳與斷線處理入門",
-         cmd="(sleep 15; echo p; sleep 25; echo p; sleep 10) | python3 hb_monitor.py",
-         timeout=65, expect_timeout=True),
+         cmd="(sleep 15; echo p; sleep 30; echo p; sleep 10) | python3 hb_monitor.py",
+         timeout=70, expect_timeout=True, post=["grep -E 'ground station|GCS' $TEST_LOGDIR/px4_0.log"]),
     dict(name="heartbeat_datalink_loss", dir="heartbeat", doc="心跳與斷線處理深入",
          cmd="python3 test_datalink_loss.py", timeout=420),
     dict(name="heartbeat_mavsdk", dir="heartbeat", doc="心跳與斷線處理深入",
@@ -75,8 +75,39 @@ RADIO_EVENTS = [
          helpers=["python3 fake_radio.py"], cmd="python3 radio_monitor.py udpin:0.0.0.0:14540",
          timeout=40, expect_timeout=True),
     dict(name="radio_link_sim_adapt", dir="radio", doc="數傳電台與鏈路品質深入",
-         helpers=["python3 link_sim.py --period 60"], cmd="python3 link_adapt.py udpin:0.0.0.0:14551",
-         timeout=90, expect_timeout=True),
+         helpers=["python3 link_sim.py --period 60", "sleep 30; $PX4_DIR/build/px4_sitl_default/bin/px4-mavlink --instance 0 status"],
+         cmd="python3 link_adapt.py udpin:0.0.0.0:14551", timeout=90, expect_timeout=True),
+    # 實驗二：--air-kbps 16 --fixed-margin 25
+    dict(name="radio_experiment2", dir="radio", doc="數傳電台與鏈路品質深入",
+         helpers=["python3 link_sim.py --air-kbps 16 --fixed-margin 25", "sleep 30; $PX4_DIR/build/px4_sitl_default/bin/px4-mavlink --instance 0 status"],
+         cmd="python3 link_adapt.py udpin:0.0.0.0:14551", timeout=50, expect_timeout=True),
+    # not in the tutorial: limit the SITL GCS link to what a 57600-baud radio carries, then experiment 1 again
+    dict(name="radio_link_sim_adapt_rate_limited", dir="radio", doc="數傳電台與鏈路品質深入（SITL 速率限制）",
+         after_sitl=["$PX4_DIR/build/px4_sitl_default/bin/px4-mavlink --instance 0 stop -u 18570; sleep 1;"
+                     " $PX4_DIR/build/px4_sitl_default/bin/px4-mavlink --instance 0 start -x -u 18570 -r 5760 -f; sleep 1"],
+         helpers=["python3 link_sim.py --period 60", "sleep 30; $PX4_DIR/build/px4_sitl_default/bin/px4-mavlink --instance 0 status"],
+         cmd="python3 link_adapt.py udpin:0.0.0.0:14551", timeout=90, expect_timeout=True),
+    dict(name="pymavlink_dialect_probe", dir="events", doc="(診斷)",
+         cmd="python3 - <<'EOF'\n"
+             "import os, importlib, time, collections\n"
+             "os.environ['MAVLINK20'] = '1'\n"
+             "from pymavlink import mavutil\n"
+             "import pymavlink\n"
+             "print('pymavlink', getattr(pymavlink, '__version__', '?'), 'MAVLINK_DIALECT env', os.environ.get('MAVLINK_DIALECT'))\n"
+             "for d in ['all', 'common', 'development', 'ardupilotmega']:\n"
+             "    m = importlib.import_module('pymavlink.dialects.v20.' + d)\n"
+             "    print(d, {n: hasattr(m, 'MAVLINK_MSG_ID_' + n) for n in ['EVENT', 'CURRENT_EVENT_SEQUENCE', 'COMPONENT_METADATA', 'COMPONENT_INFORMATION']})\n"
+             "c = mavutil.mavlink_connection('udpin:0.0.0.0:14540', source_system=255, source_component=190)\n"
+             "print('connection dialect module', c.mav.__class__.__module__)\n"
+             "n = collections.Counter(); end = time.time() + 12; nxt = 0\n"
+             "while time.time() < end:\n"
+             "    if time.time() > nxt:\n"
+             "        c.mav.heartbeat_send(6, 8, 0, 0, 4); nxt = time.time() + 1\n"
+             "    m = c.recv_msg()\n"
+             "    if m is None: time.sleep(0.01); continue\n"
+             "    n[m.get_type() + ('' if m.get_type() != 'BAD_DATA' else ':' + str(getattr(m, 'reason', '')))] += 1\n"
+             "print(sorted(n.items()))\n"
+             "EOF", timeout=60),
     dict(name="events_pytest", dir="events", doc="事件與元件中繼資料深入", sitl=False,
          cmd="python3 -m pytest -v test_events.py", timeout=60),
     dict(name="events_hello", dir="events", doc="事件與元件中繼資料入門", cmd="python3 events_hello.py",
@@ -100,17 +131,45 @@ FTP_LOG = [
     dict(name="ftp_mavftp_download", dir="ftp", doc="MAVFTP 與飛行日誌深入", cmd="python3 mavftp_download.py", timeout=400),
     dict(name="ftp_mavftp_download_rootfs_log", dir="ftp", doc="MAVFTP 與飛行日誌深入 (SITL 路徑)",
          cmd="python3 mavftp_download.py log; python3 mavftp_download.py /log", timeout=400),
+    # not in the tutorial: check the CRC on a log that is already closed (SITL logs from boot, so the newest is still open)
+    dict(name="ftp_mavftp_crc_closed_log", dir="ftp", doc="MAVFTP 與飛行日誌深入（CRC 檢查）",
+         cmd="python3 - <<'EOF'\n"
+             "import zlib\n"
+             "from pymavlink import mavutil\n"
+             "from mavftp_download import MavFtp\n"
+             "m = mavutil.mavlink_connection('udpin:0.0.0.0:14540', source_system=255, source_component=191)\n"
+             "m.wait_heartbeat()\n"
+             "ftp = MavFtp(m)\n"
+             "files = []\n"
+             "for k, d, _ in ftp.list_dir('log'):\n"
+             "    if k == 'D':\n"
+             "        files += [(f'log/{d}/{n}', s) for kk, n, s in ftp.list_dir(f'log/{d}') if kk == 'F' and n.endswith('.ulg')]\n"
+             "files.sort()\n"
+             "print(files)\n"
+             "path, size = files[-2]\n"
+             "local = ftp.download(path, 'closed.ulg')\n"
+             "remote = ftp.crc32(path)\n"
+             "data = open('closed.ulg', 'rb').read()\n"
+             "print('listed', size, 'downloaded', len(data))\n"
+             "print('remote', hex(remote), 'doc formula', hex(local), 'plain zlib.crc32', hex(zlib.crc32(data)))\n"
+             "print('MATCH' if local == remote else 'MISMATCH')\n"
+             "EOF", timeout=300),
+    dict(name="ftp_mavsdk_sitl_root", dir="ftp", doc="MAVFTP 與飛行日誌深入（SITL 路徑）",
+         pre=["sed 's#root = \"/fs/microsd/log\"#root = \"log\"#' ftp_mavsdk.py > ftp_mavsdk_sitl.py && grep -n 'root =' ftp_mavsdk_sitl.py"],
+         cmd="timeout -s KILL 200 python3 ftp_mavsdk_sitl.py", timeout=220),
     dict(name="ftp_log_stream", dir="ftp", doc="MAVFTP 與飛行日誌深入", cmd="python3 log_stream.py; ls -la stream.ulg",
          timeout=45, expect_timeout=True),
-    dict(name="ftp_mavsdk", dir="ftp", doc="MAVFTP 與飛行日誌深入", cmd="python3 ftp_mavsdk.py", timeout=300),
+    dict(name="ftp_mavsdk", dir="ftp", doc="MAVFTP 與飛行日誌深入", cmd="python3 ftp_mavsdk.py", timeout=90),
 ]
 
 TOOLS_MISC = [
     # the SITL deep-dive's pytest skeleton launches its own PX4
     dict(name="sitl_pytest", dir="sitl", doc="SITL 測試環境深入", sitl=False,
-         env={"PX4_SIM_SPEED_FACTOR": "4"}, cmd="python3 -m pytest -v", timeout=600),
+         env={"PX4_SIM_SPEED_FACTOR": "4"}, cmd="python3 -m pytest -v --basetemp=$TEST_LOGDIR/pt", timeout=600,
+         post=["tail -n 60 $TEST_LOGDIR/pt/px40/px4.log", "ps aux | grep -E 'px4|mavlink' | grep -v grep"]),
     dict(name="sitl_pytest_speed1", dir="sitl", doc="SITL 測試環境深入", sitl=False,
-         cmd="python3 -m pytest -v", timeout=600),
+         cmd="python3 -m pytest -v --basetemp=$TEST_LOGDIR/pt", timeout=600,
+         post=["tail -n 60 $TEST_LOGDIR/pt/px40/px4.log"]),
     dict(name="signing_by_hand", dir="signing", doc="MAVLink 安全與簽章深入", sitl=False,
          cmd="python3 sign_by_hand.py", timeout=30),
     dict(name="custom_msg_pymavlink", dirs=["custom_msg", "mavlink2"], doc="自訂 MAVLink 訊息入門 / MAVLink 2 深入", sitl=False,
@@ -122,8 +181,8 @@ TOOLS_MISC = [
               "python3 -c \"from pymavlink.dialects.v20 import mydrone as d; print(d.MAVLINK_MSG_ID_BATTERY_MINI)\"; "
               "python3 -m pymavlink.tools.mavgen --lang=C --wire-protocol=2.0 --output=generated my_dialect.xml; "
               "python3 -m pymavlink.tools.mavgen --lang=Python --wire-protocol=2.0 --output=my_dialect.py my_dialect.xml; "
-              "ls generated | head; cd ../../..; "
-              "(sleep 2; timeout -s INT 6 python3 sender.py) & timeout -s INT 10 python3 receiver.py; wait; true"),
+              "ls generated | head; cd ../../..; set +e; "
+              "(sleep 2; timeout -s INT 6 python3 sender.py) & timeout -s INT 10 python3 receiver.py; wait; exit 0"),
          timeout=180),
     dict(name="router_fleet", dir="router", doc="多機與網路路由入門", instances=[1, 2, 3],
          helpers=["mavlink-routerd -c fleet.conf"], cmd="python3 fleet.py", timeout=60),
@@ -167,8 +226,74 @@ ROS2 = [
          cmd="python3 -m pytest -v test_ros2_tools.py && python3 link_plan.py check plan_example.json"
              " && python3 link_plan.py ip 192.168.1.2 && python3 link_plan.py ip -r -1062731518", timeout=60),
     dict(name="mavros_takeoff", dir="tools_compare", doc="pymavlink、MAVSDK、MAVROS 怎麼選", helpers=[MAVROS], helper_delay=15,
-         cmd=in_ros("timeout -s INT 90 python3 mavros_takeoff.py"), post=KILL_ROS, timeout=110),
+         cmd=in_ros("ros2 node list; ros2 topic list | grep -E \"mavros/(state|cmd)\"; timeout 15 ros2 topic echo --once /mavros/state; ros2 topic info -v /mavros/state | head -40; timeout -s INT 90 python3 mavros_takeoff.py"), post=KILL_ROS, timeout=110),
     dict(name="mavros_heartbeat", dir="heartbeat", doc="心跳與斷線處理深入", helpers=[MAVROS], helper_delay=15,
          cmd=in_ros("timeout -s INT 30 python3 hb_mavros.py"), post=KILL_ROS, timeout=50),
 ]
 GROUPS["ros2"] = ROS2
+
+# Camera & gimbal: needs a PX4 build with Gazebo Harmonic (gz_x500_gimbal), see the extra workflow.
+BIN = "$PX4_DIR/build/px4_sitl_default/bin"
+GZ = dict(model="gz_x500_gimbal")
+GIMBAL_FN = (
+    "python3 - <<'EOF'\n"
+    "import time\n"
+    "from pymavlink import mavutil\n"
+    "from gimbal_rate import set_angle, set_rate\n"
+    "m = mavutil.mavlink_connection('udpin:0.0.0.0:14540', source_system=255, source_component=191)\n"
+    "m.wait_heartbeat()\n"
+    "m.mav.command_long_send(m.target_system, m.target_component, mavutil.mavlink.MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE, 0, -2, -2, -1, -1, 0, 0, 0)\n"
+    "print('configure ack', m.recv_match(type='COMMAND_ACK', blocking=True, timeout=3))\n"
+    "for f, a in ((set_angle, (-45, 0)), (set_rate, (10, 0)), (set_angle, (0, 0))):\n"
+    "    end = time.time() + 4\n"
+    "    while time.time() < end:\n"
+    "        f(m, *a); time.sleep(0.1)\n"
+    "    print(f.__name__, a, m.recv_match(type='GIMBAL_DEVICE_ATTITUDE_STATUS', blocking=True, timeout=2))\n"
+    "EOF"
+)
+PARAM_EXT_FN = (
+    "python3 - <<'EOF'\n"
+    "from pymavlink import mavutil\n"
+    "from param_ext import read_all\n"
+    "m = mavutil.mavlink_connection('udpin:0.0.0.0:14540', source_system=255, source_component=191)\n"
+    "m.wait_heartbeat()\n"
+    "print(read_all(m, 100))\n"
+    "EOF"
+)
+CAMERA_GZ = [
+    dict(name="survey_mission_offline", dir="camera", doc="相機與雲台深入", sitl=False, cmd="python3 survey_mission.py", timeout=30),
+    dict(name="gz_gimbal_shell", dir="camera", doc="相機與雲台入門", **GZ, timeout=60,
+         cmd=f"{BIN}/px4-gimbal --instance 0 status; {BIN}/px4-gimbal --instance 0 test pitch -45; sleep 3;"
+             f" {BIN}/px4-gimbal --instance 0 status; {BIN}/px4-gimbal --instance 0 test pitch 0;"
+             f" {BIN}/px4-param --instance 0 show MNT_MODE_IN; {BIN}/px4-param --instance 0 show MNT_MODE_OUT"),
+    dict(name="gz_gimbal_photo", dir="camera", doc="相機與雲台入門", **GZ, cmd="python3 gimbal_photo.py", timeout=120),
+    dict(name="gz_gimbal_photo_mavsdk", dir="camera", doc="相機與雲台入門", **GZ, cmd="python3 gimbal_photo_mavsdk.py", timeout=120),
+    dict(name="gz_cam_gimbal_tool", dir="camera", doc="相機與雲台深入", **GZ,
+         cmd="python3 cam_gimbal_tool.py --interval 2.5 --count 10 --csv geotag.csv; cat geotag.csv", timeout=240,
+         collect=["geotag.csv"]),
+    dict(name="gz_gimbal_rate_functions", dir="camera", doc="相機與雲台深入", **GZ, cmd=GIMBAL_FN, timeout=90),
+    dict(name="gz_param_ext", dir="camera", doc="相機與雲台深入", **GZ, cmd=PARAM_EXT_FN, timeout=60),
+    dict(name="gz_camera_mavsdk_advanced", dir="camera", doc="相機與雲台深入", **GZ, cmd="python3 camera_mavsdk_advanced.py", timeout=180),
+    # 入門篇：TRIG_INTERFACE 3 / TRIG_MODE 1, restart, camera_trigger test
+    dict(name="gz_trigger_params", dir="camera", doc="相機與雲台入門", **GZ, timeout=60,
+         cmd=f"{BIN}/px4-param --instance 0 set TRIG_INTERFACE 3; {BIN}/px4-param --instance 0 set TRIG_MODE 1; sleep 2"),
+    dict(name="gz_trigger_test", dir="camera", doc="相機與雲台入門", **GZ, keep_params=True, timeout=150,
+         cmd=f"{BIN}/px4-camera_trigger --instance 0 status; {BIN}/px4-camera_trigger --instance 0 test; sleep 2;"
+             " python3 gimbal_photo.py"),
+]
+GROUPS["camera_gz"] = CAMERA_GZ
+
+# Custom message built into PX4 (自訂 MAVLink 訊息入門, 第五步); PX4 is patched by ci/custom_msg_px4.sh
+CUSTOM_MSG_PX4 = [
+    dict(name="custom_msg_px4_stream", dir="custom_msg", doc="自訂 MAVLink 訊息入門",
+         pre=["git clone --depth 1 https://github.com/mavlink/mavlink.git mavlink_repo",
+              "cp mydrone.xml mavlink_repo/message_definitions/v1.0/ && cd mavlink_repo/message_definitions/v1.0"
+              " && python3 -m pymavlink.tools.mavgen --lang=Python --wire-protocol=2.0 --output=mydrone.py mydrone.xml"
+              " && cp mydrone.py \"$(python3 -c 'import pymavlink.dialects.v20 as d, os; print(os.path.dirname(d.__file__))')\"/"],
+         cmd=f"{BIN}/px4-mavlink --instance 0 stream -u 14580 -s BATTERY_MINI -r 2;"
+             f" {BIN}/px4-mavlink --instance 0 status streams | grep -i battery;"
+             " sed 's/udpin:0.0.0.0:14600/udpin:0.0.0.0:14540/' receiver.py > receiver_px4.py;"
+             " timeout -s INT 15 python3 receiver_px4.py",
+         timeout=60),
+]
+GROUPS["custom_msg_px4"] = CUSTOM_MSG_PX4

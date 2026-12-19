@@ -91,6 +91,11 @@ class Link:
         if self.target is None or src[0] != self.target[0]:
             return
         self.last[kind] = msg
+        if kind == "PARAM_VALUE":
+            # 依名字另存一份：PX4 改完參數約 5 ms 後，會把還沒存檔的參數再廣播一輪，
+            # 「最新一則 PARAM_VALUE」常常已經是別的參數（2026-12-19 在 v1.17 SITL 實測）
+            pid = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode("ascii", "ignore")
+            self.last["PARAM_VALUE " + pid.rstrip("\x00")] = msg
         if kind == "STATUSTEXT":
             self.statustext.append((time.monotonic(), msg.text))
             self.on_event("text", msg.text)
@@ -142,10 +147,10 @@ class Link:
         """PX4 的整數參數要把位元直接塞進 float（見參數協定篇）。"""
         raw = (struct.unpack("<f", struct.pack("<i", int(value)))[0]
                if ptype == M.MAV_PARAM_TYPE_INT32 else float(value))
-        self.last.pop("PARAM_VALUE", None)
+        key = "PARAM_VALUE " + name
+        self.last.pop(key, None)
         self.conn.mav.param_set_send(*self.target, name.encode(), raw, ptype)
-        self.wait(lambda: getattr(self.last.get("PARAM_VALUE"), "param_id", "") == name,
-                  5, f"{name} 的 PARAM_VALUE")
+        self.wait(lambda: key in self.last, 5, f"{name} 的 PARAM_VALUE")
 
 
 NAN = math.nan

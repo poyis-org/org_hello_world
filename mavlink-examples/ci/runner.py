@@ -27,15 +27,19 @@ PX4_DIR = Path(os.environ.get("PX4_DIR", Path.home() / "PX4-Autopilot"))
 BUILD = PX4_DIR / "build" / "px4_sitl_default"
 
 
-def start_sitl(instances, logdir, extra_env=None, model="sihsim_quadx"):
+def start_sitl(instances, logdir, extra_env=None, model="sihsim_quadx", keep_params=False):
     procs = []
     for i in instances:
         workdir = BUILD / "rootfs" / str(i)
         workdir.mkdir(parents=True, exist_ok=True)
-        for f in [*workdir.glob("parameters*.bson"), workdir / "dataman"]:
-            f.unlink(missing_ok=True)
-        env = dict(os.environ, PX4_SIM_MODEL=model, PX4_SIMULATOR="sihsim",
-                   HEADLESS="1", PX4_SIM_SPEED_FACTOR="1")
+        if not keep_params:
+            for f in [*workdir.glob("parameters*.bson"), workdir / "dataman"]:
+                f.unlink(missing_ok=True)
+        if model.startswith("gz_"):   # same environment as the make target gz_<model>
+            env = dict(os.environ, PX4_SIM_MODEL=model, GZ_IP="127.0.0.1", HEADLESS="1")
+        else:
+            env = dict(os.environ, PX4_SIM_MODEL=model, PX4_SIMULATOR="sihsim",
+                       HEADLESS="1", PX4_SIM_SPEED_FACTOR="1")
         env.update(extra_env or {})
         log = open(logdir / f"px4_{i}.log", "w")
         p = subprocess.Popen([str(BUILD / "bin" / "px4"), "-d", "-i", str(i)],
@@ -43,7 +47,7 @@ def start_sitl(instances, logdir, extra_env=None, model="sihsim_quadx"):
                              start_new_session=True)
         procs.append((p, log, logdir / f"px4_{i}.log"))
     # wait until every instance says it can take off (SIH needs a few seconds for EKF)
-    deadline = time.time() + 120
+    deadline = time.time() + (240 if model.startswith("gz_") else 120)
     pending = {path for _, _, path in procs}
     while pending and time.time() < deadline:
         for path in list(pending):
@@ -86,7 +90,8 @@ def run_test(t, outdir):
 
     sitl, not_ready = [], []
     if t.get("sitl", True):
-        sitl, not_ready = start_sitl(t.get("instances", [0]), logdir, t.get("sitl_env"))
+        sitl, not_ready = start_sitl(t.get("instances", [0]), logdir, t.get("sitl_env"),
+                                     t.get("model", "sihsim_quadx"), t.get("keep_params", False))
         rec["sitl_not_ready"] = not_ready
         for c in t.get("after_sitl", []):
             r = subprocess.run(c, shell=True, cwd=work, env=env, capture_output=True, text=True)
@@ -158,8 +163,9 @@ def main():
             if extra.name == "output.log":
                 continue
             lines = extra.read_text(errors="replace").splitlines()
-            print(f"----- {extra.name} (last 80 of {len(lines)} lines)")
-            print("\n".join(lines[-80:]))
+            keep = 40 if extra.name.startswith(("px4_", "helper_")) else 120
+            print(f"----- {extra.name} (last {keep} of {len(lines)} lines)")
+            print("\n".join(lines[-keep:]))
         print(f"--> {rec['status']} rc={rec['rc']} {rec['seconds']}s", flush=True)
         print("::endgroup::", flush=True)
     (outdir / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1))

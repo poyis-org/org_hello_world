@@ -19,7 +19,7 @@ from px4ros import mode_from_nav_state
 
 def versioned(base, msg_class):
     """PX4 v1.16 起，版本不是 0 的訊息主題名稱會加 _v<版本>，例如 vehicle_status_v1。"""
-    v = msg_class.MESSAGE_VERSION
+    v = getattr(msg_class, 'MESSAGE_VERSION', 0)   # 沒有版本號的訊息類別沒有這個屬性
     return f'{base}_v{v}' if v else base
 
 
