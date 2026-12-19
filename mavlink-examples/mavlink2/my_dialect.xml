@@ -1,0 +1,11 @@
+<mavlink>
+  <include>common.xml</include>
+  <messages>
+    <message id="50000" name="PAYLOAD_SENSOR">
+      <description>酬載感測器讀值</description>
+      <field type="uint64_t" name="time_usec" units="us">時間</field>
+      <field type="uint8_t" name="sensor_id">感測器編號</field>
+      <field type="float" name="temperature" units="degC">溫度</field>
+    </message>
+  </messages>
+</mavlink>

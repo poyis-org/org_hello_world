@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<mavlink>
+  <include>development.xml</include>
+  <messages>
+    <message id="54000" name="BATTERY_MINI">
+      <description>Compact battery status for low-bandwidth links.</description>
+      <field type="uint8_t" name="id" instance="true">Battery ID</field>
+      <field type="uint8_t" name="remaining" units="%" invalid="UINT8_MAX">Remaining charge, 0-100. UINT8_MAX: unknown.</field>
+      <field type="int16_t" name="temperature" units="cdegC" invalid="INT16_MAX">Battery temperature. INT16_MAX: unknown.</field>
+    </message>
+  </messages>
+</mavlink>

@@ -1,0 +1,26 @@
+{
+  "companion": {
+    "ip": "192.168.1.2",
+    "ros_domain_id": 0,
+    "agents": [{"transport": "serial", "device": "/dev/ttyTHS1", "baud": 921600}],
+    "udp_ports_in_use": [14550, 14540]
+  },
+  "vehicles": [
+    {
+      "name": "x500",
+      "params": {
+        "MAV_0_CONFIG": "TELEM1",
+        "UXRCE_DDS_CFG": "TELEM2",
+        "SER_TEL2_BAUD": 921600
+      },
+      "uses": {
+        "gcs": true,
+        "dds": true,
+        "dds_setpoints": true,
+        "params": "mavlink",
+        "mission": "mavlink",
+        "logs": "mavlink"
+      }
+    }
+  ]
+}

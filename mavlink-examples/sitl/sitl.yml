@@ -1,0 +1,38 @@
+name: sitl-tests
+on: [push, pull_request]
+jobs:
+  sitl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PX4_DIR: ${{ github.workspace }}/PX4-Autopilot
+      PX4_SIM_SPEED_FACTOR: "4"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    steps:
+      - uses: actions/checkout@v4
+      - name: 下載 PX4 v1.17.0
+        run: >
+          git clone --recursive --depth 1 --shallow-submodules
+          --branch v1.17.0 https://github.com/PX4/PX4-Autopilot.git "$PX4_DIR"
+      - name: 安裝工具（只要 SITL，不裝 Gazebo）
+        run: |
+          bash "$PX4_DIR/Tools/setup/ubuntu.sh" --no-nuttx --no-sim-tools
+          sudo apt-get install -y bc   # --no-sim-tools 不裝 bc，但 rcS 算加速倍率要用
+          python3 -m pip install --break-system-packages pytest
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-px4-v1.17.0-${{ github.run_id }}
+          restore-keys: ccache-px4-v1.17.0-
+      - name: 編譯 PX4 SITL
+        run: make -C "$PX4_DIR" px4_sitl
+      - name: 跑測試
+        run: python3 -m pytest -v --basetemp="$RUNNER_TEMP/pytest"
+      - name: 失敗時上傳 PX4 輸出與飛行日誌
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: px4-logs
+          path: |
+            ${{ runner.temp }}/pytest/
+            ${{ env.PX4_DIR }}/build/px4_sitl_default/rootfs/0/log/

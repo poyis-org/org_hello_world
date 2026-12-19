@@ -1,0 +1,107 @@
+name: MAVLink tutorial examples on PX4 v1.17 SITL
+
+on:
+  push:
+    branches: [claude/project-thread-v28hkr]
+    paths: ["mavlink-examples/**", ".github/workflows/mavlink-sitl-validation.yml"]
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: "JSON list of groups to run"
+        default: '["basics","param_stream","geofence_heartbeat","radio_events","ftp_log","tools_misc","ros2"]'
+
+permissions:
+  contents: read
+
+env:
+  PX4_DIR: /home/runner/PX4-Autopilot
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CCACHE_DIR: /home/runner/.ccache
+    steps:
+      - name: Clone PX4 v1.17.0 (as in the SITL tutorial)
+        run: >
+          git clone --recursive --depth 1 --shallow-submodules
+          --branch v1.17.0 https://github.com/PX4/PX4-Autopilot.git "$PX4_DIR"
+      - name: Install build tools (SITL only, no Gazebo)
+        run: |
+          bash "$PX4_DIR/Tools/setup/ubuntu.sh" --no-nuttx --no-sim-tools
+          sudo apt-get install -y bc
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-px4-v1.17.0-${{ github.run_id }}
+          restore-keys: ccache-px4-v1.17.0-
+      - name: Build PX4 SITL
+        run: make -C "$PX4_DIR" px4_sitl
+      - name: Package build
+        run: tar czf px4-sitl.tgz -C "$PX4_DIR" build/px4_sitl_default/bin build/px4_sitl_default/etc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: px4-sitl-build
+          path: px4-sitl.tgz
+          retention-days: 3
+
+  examples:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(github.event.inputs.groups || '["basics","param_stream","geofence_heartbeat","radio_events","ftp_log","tools_misc","ros2"]') }}
+    defaults:
+      run:
+        working-directory: mavlink-examples
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: px4-sitl-build
+          path: /home/runner
+      - name: Unpack PX4 build
+        run: mkdir -p "$PX4_DIR" && tar xzf /home/runner/px4-sitl.tgz -C "$PX4_DIR" && ls "$PX4_DIR/build/px4_sitl_default/bin" | head
+      - name: Python packages used by the tutorials
+        run: |
+          sudo apt-get install -y bc
+          python3 -m pip install --break-system-packages pymavlink pytest pyulog
+          echo "== pip index versions mavsdk-grpc ==" ; python3 -m pip index versions mavsdk-grpc || true
+          echo "== pip index versions mavsdk ==" ; python3 -m pip index versions mavsdk || true
+          python3 -m pip install --break-system-packages mavsdk-grpc || echo "::warning title=mavsdk-grpc::pip install mavsdk-grpc failed"
+          python3 -m pip list 2>/dev/null | grep -iE "mavsdk|pymavlink|pyulog|grpc|protobuf"
+      - name: Build mavlink-router (as in the routing tutorial)
+        if: matrix.group == 'tools_misc'
+        run: |
+          sudo apt-get install -y git meson ninja-build pkg-config gcc g++ systemd
+          git clone https://github.com/mavlink-router/mavlink-router.git /tmp/mavlink-router
+          cd /tmp/mavlink-router
+          git submodule update --init --recursive
+          meson setup build .
+          ninja -C build
+          sudo ninja -C build install
+      - name: ROS 2 Humble container
+        if: matrix.group == 'ros2'
+        run: bash ci/ros_setup.sh
+      - name: Run examples
+        run: python3 ci/runner.py ${{ matrix.group }} --out results
+      - name: Annotate results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          for f in pathlib.Path("results").glob("*/results.json"):
+              for r in json.loads(f.read_text()):
+                  log = pathlib.Path(f.parent, r["name"], "output.log").read_text(errors="replace").strip().splitlines()
+                  tail = "%0A".join(l.replace("%", "%25").replace("\r", "") for l in log[-25:])
+                  kind = "notice" if r["status"] in ("PASS", "RAN_UNTIL_TIMEOUT", "EXITED_0") else "warning"
+                  print(f"::{kind} title={r['name']} {r['status']} rc={r['rc']} {r['seconds']}s::{tail}")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.group }}
+          path: mavlink-examples/results

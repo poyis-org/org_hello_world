@@ -1,0 +1,71 @@
+{
+  "version": 2,
+  "components": {
+    "0": {
+      "namespace": "common",
+      "enums": {
+        "calibration_result_t": {
+          "type": "uint8_t",
+          "description": "Calibration result",
+          "entries": {
+            "0": {"name": "success", "description": "Success"},
+            "1": {"name": "failed", "description": "Failed"},
+            "2": {"name": "aborted", "description": "Aborted"}
+          }
+        }
+      },
+      "event_groups": {
+        "calibration": {
+          "events": {
+            "1103": {
+              "name": "cal_done",
+              "message": "Calibration Complete: {1}",
+              "arguments": [{"type": "calibration_result_t", "name": "result"}]
+            }
+          }
+        }
+      }
+    },
+    "1": {
+      "namespace": "px4",
+      "enums": {
+        "demo_sensors_t": {
+          "type": "uint8_t",
+          "is_bitfield": true,
+          "description": "（教學用的假列舉）",
+          "entries": {
+            "0": {"name": "none", "description": "none"},
+            "1": {"name": "gyro", "description": "Gyro"},
+            "2": {"name": "accel", "description": "Accel"},
+            "4": {"name": "mag", "description": "Mag"}
+          }
+        }
+      },
+      "event_groups": {
+        "default": {
+          "events": {
+            "4668580": {
+              "name": "mymodule_test",
+              "message": "Test Message"
+            },
+            "8529708": {
+              "name": "demo_climb",
+              "message": "Climbing to {1:.1m_v} at {2:.1m/s}",
+              "description": "Target altitude comes from <param>MIS_TAKEOFF_ALT</param>.\n<profile name=\"dev\">Developer note: arg3={3}.</profile>",
+              "arguments": [
+                {"type": "float", "name": "alt"},
+                {"type": "float", "name": "speed"},
+                {"type": "int16_t", "name": "dbg"}
+              ]
+            },
+            "6936590": {
+              "name": "demo_sensor_fail",
+              "message": "Sensor failure: {1}",
+              "arguments": [{"type": "demo_sensors_t", "name": "which"}]
+            }
+          }
+        }
+      }
+    }
+  }
+}

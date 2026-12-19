@@ -1,0 +1,11 @@
+{
+  "fence": [
+    {"type": "polygon", "inclusion": true,
+     "points": [[47.3986, 8.5442], [47.3986, 8.5470], [47.3964, 8.5470], [47.3964, 8.5442]]},
+    {"type": "circle", "inclusion": false, "center": [47.3975, 8.5464], "radius": 20}
+  ],
+  "rally": [
+    {"lat": 47.3984, "lon": 8.5456, "alt": 0},
+    {"lat": 47.3966, "lon": 8.5456, "alt": 0}
+  ]
+}
