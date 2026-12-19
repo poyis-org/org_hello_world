@@ -6,7 +6,7 @@
 
 先決條件同 hello_dds.py。用法：
   python3 offboard_dds.py            # 懸停 3 公尺 10 秒後降落
-同資料夾要有 px4ros.py 和 offboard_logic.py。這支程式沒有實際對 PX4 跑過。
+同資料夾要有 px4ros.py 和 offboard_logic.py。2026-12-19 在 PX4 v1.17 SITL（ROS 2 Humble）驗證。
 """
 import math
 

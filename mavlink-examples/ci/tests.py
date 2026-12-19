@@ -374,13 +374,16 @@ GIMBAL_FN = (
     "from gimbal_rate import set_angle, set_rate\n"
     "m = mavutil.mavlink_connection('udpin:0.0.0.0:14540', source_system=255, source_component=191)\n"
     "m.wait_heartbeat()\n"
-    "m.mav.command_long_send(m.target_system, m.target_component, mavutil.mavlink.MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE, 0, -2, -2, -1, -1, 0, 0, 0)\n"
+    "m.mav.command_long_send(m.target_system, m.target_component, mavutil.mavlink.MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE, 0, 255, 191, -1, -1, 0, 0, 0)\n"
     "print('configure ack', m.recv_match(type='COMMAND_ACK', blocking=True, timeout=3))\n"
     "for f, a in ((set_angle, (-45, 0)), (set_rate, (10, 0)), (set_angle, (0, 0))):\n"
     "    end = time.time() + 4\n"
     "    while time.time() < end:\n"
     "        f(m, *a); time.sleep(0.1)\n"
-    "    print(f.__name__, a, m.recv_match(type='GIMBAL_DEVICE_ATTITUDE_STATUS', blocking=True, timeout=2))\n"
+    "    st = m.recv_match(type='GIMBAL_DEVICE_ATTITUDE_STATUS', blocking=True, timeout=2)\n"
+    "    w, x, y, z = st.q\n"
+    "    import math\n"
+    "    print(f.__name__, a, 'pitch %.1f yaw %.1f deg' % (math.degrees(math.asin(max(-1, min(1, 2*(w*y - z*x))))), math.degrees(math.atan2(2*(w*z + x*y), 1 - 2*(y*y + z*z)))), 'flags', st.flags)\n"
     "EOF"
 )
 PARAM_EXT_FN = (

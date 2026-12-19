@@ -38,8 +38,10 @@ while time.time() < end:
         cameras.add(hb.get_srcComponent())
 print("找到的相機元件：", sorted(cameras) or "沒有")
 
-# 2. 拿雲台控制權：param1、param2 填 -2 = 設成我自己
-r = command(AP, C.MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE, -2, -2, -1, -1, 0, 0, 0)
+# 2. 拿雲台控制權：param1、param2 填自己的系統、元件編號
+#    （PX4 v1.17 把 -2 當成「飛控自己」，填 -2 之後雲台指令會被拒，2026-12-19 在 SITL 實測）
+r = command(AP, C.MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE,
+            master.source_system, master.source_component, -1, -1, 0, 0, 0)
 print("拿控制權：", r)
 
 # 3. 鏡頭朝下：pitch -90 度，yaw 0，速度填 NaN，旗標 0 = 跟著機頭
