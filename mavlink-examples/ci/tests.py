@@ -197,6 +197,48 @@ GROUPS = {
     "tools_misc": TOOLS_MISC,
 }
 
+# Round 3: pymavlink from PyPI (2.4.50) has no EVENT / COMPONENT_METADATA, so build a dialect
+# from mavlink/mavlink master common.xml and point pymavlink at it with MAVLINK_DIALECT.
+GEN_DIALECT = ("git clone -q --depth 1 https://github.com/mavlink/mavlink.git mavlink_repo && "
+               "python3 -m pymavlink.tools.mavgen --lang=Python3 --wire-protocol=2.0 "
+               "--output=\"$(python3 -c 'import pymavlink.dialects.v20 as d, os; print(os.path.dirname(d.__file__))')\"/px4common.py "
+               "mavlink_repo/message_definitions/v1.0/common.xml >/dev/null && "
+               "MAVLINK_DIALECT=px4common python3 -c \"from pymavlink import mavutil; print('EVENT id', mavutil.mavlink.MAVLINK_MSG_ID_EVENT, 'COMPONENT_METADATA id', mavutil.mavlink.MAVLINK_MSG_ID_COMPONENT_METADATA)\"")
+ROUND3 = [
+    dict(name="events_hello_dialect", dir="events", doc="事件與元件中繼資料入門", pre=[GEN_DIALECT],
+         env={"MAVLINK_DIALECT": "px4common"}, cmd="python3 events_hello.py",
+         after_sitl=["sleep 8", "$PX4_DIR/build/px4_sitl_default/bin/px4-commander --instance 0 arm || true",
+                     "sleep 3", "$PX4_DIR/build/px4_sitl_default/bin/px4-commander --instance 0 disarm || true"],
+         timeout=40, expect_timeout=True),
+    dict(name="events_fetch_metadata_dialect", dir="events", doc="事件與元件中繼資料深入", pre=[GEN_DIALECT],
+         env={"MAVLINK_DIALECT": "px4common"}, cmd="python3 fetch_metadata.py && ls -la metadata", timeout=300),
+    dict(name="events_listen_dialect", dir="events", doc="事件與元件中繼資料深入", pre=[GEN_DIALECT],
+         env={"MAVLINK_DIALECT": "px4common"},
+         cmd="python3 fetch_metadata.py && ls metadata && (sleep 15; $PX4_DIR/build/px4_sitl_default/bin/px4-commander --instance 0 arm; sleep 3;"
+             " $PX4_DIR/build/px4_sitl_default/bin/px4-commander --instance 0 disarm) & timeout -s INT 40 python3 events_listen.py --meta metadata/events.json --drop 0.3; wait",
+         timeout=360),
+    dict(name="ftp_make_flight_log_r3", dir="sitl", doc="(準備)", cmd="python3 sitl_smoke.py", timeout=200),
+    dict(name="ftp_mavsdk_probe", dir="ftp", doc="MAVFTP 與飛行日誌深入（MAVSDK 介面）",
+         cmd="timeout -s KILL 60 python3 - <<'EOF'\n"
+             "import asyncio\n"
+             "from mavsdk_grpc import System\n"
+             "async def main():\n"
+             "    d = System()\n"
+             "    await d.connect(system_address='udpin://0.0.0.0:14540')\n"
+             "    async for s in d.core.connection_state():\n"
+             "        if s.is_connected: break\n"
+             "    l = await d.ftp.list_directory('log')\n"
+             "    print(type(l), [a for a in dir(l) if not a.startswith('_')])\n"
+             "    print(repr(l)[:600])\n"
+             "asyncio.run(main())\n"
+             "import os; os._exit(0)\n"
+             "EOF", timeout=80),
+    dict(name="sitl_pytest_rootfs", dir="sitl", doc="SITL 測試環境深入", sitl=False,
+         pre=["mkdir -p $PX4_DIR/build/px4_sitl_default/rootfs"],
+         cmd="python3 -m pytest -v --basetemp=$TEST_LOGDIR/pt", timeout=600),
+]
+GROUPS["round3"] = ROUND3
+
 # ROS 2 Humble runs in a container on the host network (see ci/ros_setup.sh);
 # PX4 SITL runs on the host. The work directory is mounted at the same path.
 ROS = "source /opt/ros/humble/setup.bash && source /ws_px4/install/setup.bash"
