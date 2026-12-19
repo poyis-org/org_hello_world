@@ -1,0 +1,7 @@
+# servo gimbal + servo camera trigger + log while disarmed, for ap_probe2.py
+MNT1_TYPE 1
+SERVO9_FUNCTION 7
+SERVO10_FUNCTION 6
+CAM1_TYPE 1
+SERVO11_FUNCTION 10
+LOG_DISARMED 1

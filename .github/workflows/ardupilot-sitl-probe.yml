@@ -32,7 +32,24 @@ jobs:
           cd "$AP_DIR"
           ./waf configure --board sitl
           ./waf copter
+      - name: Use pymavlink built from ArduPilot's own message definitions
+        run: |
+          cd "$AP_DIR/modules/mavlink/pymavlink"
+          MDEF="$AP_DIR/modules/mavlink/message_definitions" pip install --force-reinstall --no-deps .
+          python -c "from pymavlink.dialects.v20 import ardupilotmega as m; print('AVAILABLE_MODES' , hasattr(m,'MAVLINK_MSG_ID_AVAILABLE_MODES'))"
+      - name: Run SITL and probe 2 (modes, params, CRC, routing, camera, gimbal, logs)
+        run: |
+          mkdir -p /tmp/sitl2 && cd /tmp/sitl2
+          "$AP_DIR/build/sitl/bin/arducopter" --model + --speedup 1 -w \
+            --defaults "$AP_DIR/Tools/autotest/default_params/copter.parm,$GITHUB_WORKSPACE/mavlink-examples/ardupilot/ap_extra.parm" -I0 > sitl.log 2>&1 &
+          sleep 5
+          cd "$GITHUB_WORKSPACE/mavlink-examples/ardupilot"
+          timeout 900 python ap_probe2.py 2>&1 | tee /tmp/sitl2/probe2.log || true
+          echo "==== RESULTS2"; grep '^RESULT' /tmp/sitl2/probe2.log || true
+          ls -la /tmp/sitl2 /tmp/sitl2/logs 2>/dev/null || true
+          kill %1 || true
       - name: Run SITL and probe
+        if: false
         run: |
           mkdir -p /tmp/sitl && cd /tmp/sitl
           "$AP_DIR/build/sitl/bin/arducopter" --model + --speedup 1 -w \
