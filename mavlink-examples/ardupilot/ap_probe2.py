@@ -8,7 +8,7 @@ import time
 import zlib
 
 os.environ.setdefault("MAVLINK20", "1")
-os.environ.setdefault("MAVLINK_DIALECT", "ardupilotmega")
+os.environ["MAVLINK_DIALECT"] = "all"  # AVAILABLE_MODES lives in development.xml, which all.xml includes
 from pymavlink import mavutil  # noqa: E402
 
 from ap_probe import Link, Ftp, FTP_OPS, connect, res_name, result  # noqa: E402

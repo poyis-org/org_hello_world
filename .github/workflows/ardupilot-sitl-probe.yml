@@ -36,7 +36,7 @@ jobs:
         run: |
           cd "$AP_DIR/modules/mavlink/pymavlink"
           MDEF="$AP_DIR/modules/mavlink/message_definitions" pip install --force-reinstall --no-deps .
-          python -c "from pymavlink.dialects.v20 import ardupilotmega as m; print('AVAILABLE_MODES' , hasattr(m,'MAVLINK_MSG_ID_AVAILABLE_MODES'))"
+          python -c "from pymavlink.dialects.v20 import all as m; print('AVAILABLE_MODES in all', hasattr(m,'MAVLINK_MSG_ID_AVAILABLE_MODES'))"
       - name: Run SITL and probe 2 (modes, params, CRC, routing, camera, gimbal, logs)
         run: |
           mkdir -p /tmp/sitl2 && cd /tmp/sitl2
