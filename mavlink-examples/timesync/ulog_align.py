@@ -93,14 +93,20 @@ def main():
     # 檢查：CSV 有 time_boot_ms 時，換算後的「收到時間」- 飛控蓋的時間 = 傳輸延遲，應該是小的正數
     if 'time_boot_ms' in rows[0]:
         boot_us = [int(r['time_boot_ms']) * 1000 for r in rows]
+        if track:
+            # ULog 只記到它關檔為止（SITL 預設 SDLOG_MODE=1：上鎖就停），範圍外的換算只是外插，不算進來
+            keep = [track.t[0] <= b <= track.t[-1] for b in boot_us]
+            print(f'CSV {len(rows)} 筆，落在 ULog timesync_status 的時間範圍內 {sum(keep)} 筆')
+        else:
+            keep = [True] * len(rows)
         for name, px4 in methods.items():
-            lat = [(p - b) / 1000 for p, b in zip(px4, boot_us)]
+            lat = [(p - b) / 1000 for p, b, k in zip(px4, boot_us, keep) if k]
             print(f'[{name}] 換算後收到時間 - time_boot_ms：最小 {min(lat):.2f} ms、中位數 {percentile(lat, 50):.2f} ms、'
                   f'95% {percentile(lat, 95):.2f} ms、最大 {max(lat):.2f} ms（{len(lat)} 筆）')
             if a.windows:
                 # 每 10 秒（PX4 時間）一段，看延遲大的是不是集中在某個時段
                 seg = {}
-                for b, l in zip(boot_us, lat):
+                for b, l in zip([b for b, k in zip(boot_us, keep) if k], lat):
                     seg.setdefault(b // 10_000_000, []).append(l)
                 print('    ' + '；'.join(f'{k * 10}-{k * 10 + 10} s 中位數 {percentile(v, 50):.1f} 最大 {max(v):.1f}'
                                         for k, v in sorted(seg.items())))

@@ -23,6 +23,7 @@ class Latency(Node):
         self.mode = mode
         self.lat_ms = []
         self.lat_sample_ms = []
+        self.raw = []                # 差了一年以上的訊息：timestamp 根本沒換算（還是 PX4 開機時間）
         self.ts = None
         if mode == 'dds':
             from px4_msgs.msg import TimesyncStatus, VehicleOdometry
@@ -41,6 +42,8 @@ class Latency(Node):
 
     def on_px4(self, msg):
         now = self.now_us()
+        if now - msg.timestamp > 365 * 86400 * 1_000_000 and self.ts is not None:
+            self.raw.append((now, msg.timestamp))
         self.lat_ms.append((now - msg.timestamp) / 1000)
         self.lat_sample_ms.append((now - msg.timestamp_sample) / 1000)
 
@@ -67,6 +70,9 @@ class Latency(Node):
               f'中位數 {statistics.median(self.lat_ms):.2f} ms、95% {q[-1]:.2f} ms、最大 {max(self.lat_ms):.2f} ms')
         if self.lat_sample_ms:
             print(f'現在 - timestamp_sample 中位數 {statistics.median(self.lat_sample_ms):.2f} ms')
+        if self.raw and len(self.raw) < len(self.lat_ms) / 2:
+            print(f'有 {len(self.raw)} 則的 timestamp 沒換算（還是 PX4 開機時間），例如 PX4 時間 '
+                  f'{[round(t / 1e6, 2) for _, t in self.raw[:5]]} s')
         if self.ts is not None:
             print(f'最後的 timesync_status：source={self.ts.source_protocol} '
                   f'estimated_offset={self.ts.estimated_offset} us，推算 PX4 已開機 '
