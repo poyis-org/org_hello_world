@@ -239,6 +239,42 @@ ROUND3 = [
 ]
 GROUPS["round3"] = ROUND3
 
+# Round 4: events_listen with the shell grouping fixed; fetch_metadata with the .xz CRC fix (run twice for the cache);
+# what mavsdk-grpc's ftp.list_directory() entries look like
+GEN_DIALECT_Q = GEN_DIALECT.replace("MAVLINK_DIALECT=px4common python3", "MAVLINK20=1 MAVLINK_DIALECT=px4common python3")
+ROUND4 = [
+    dict(name="events_fetch_metadata_twice", dir="events", doc="事件與元件中繼資料深入", pre=[GEN_DIALECT_Q],
+         env={"MAVLINK_DIALECT": "px4common"}, cmd="python3 fetch_metadata.py && echo '--- second run ---' && python3 fetch_metadata.py && ls -la metadata metadata/cache",
+         timeout=300),
+    dict(name="events_listen_dialect2", dir="events", doc="事件與元件中繼資料深入", pre=[GEN_DIALECT_Q, "MAVLINK_DIALECT=px4common python3 fetch_metadata.py >/dev/null && ls metadata"],
+         env={"MAVLINK_DIALECT": "px4common"},
+         helpers=["sleep 12; $PX4_DIR/build/px4_sitl_default/bin/px4-commander --instance 0 arm; sleep 4;"
+                  " $PX4_DIR/build/px4_sitl_default/bin/px4-commander --instance 0 takeoff; sleep 12;"
+                  " $PX4_DIR/build/px4_sitl_default/bin/px4-commander --instance 0 land"],
+         cmd="timeout -s INT 50 python3 events_listen.py --meta metadata/events.json --drop 0.3", timeout=70),
+    dict(name="ftp_make_flight_log_r4", dir="sitl", doc="(準備)", cmd="python3 sitl_smoke.py", timeout=200),
+    dict(name="ftp_mavsdk_probe2", dir="ftp", doc="MAVFTP 與飛行日誌深入（MAVSDK 介面）",
+         cmd="timeout -s KILL 60 python3 - <<'EOF'\n"
+             "import asyncio, inspect\n"
+             "from mavsdk_grpc import System\n"
+             "from mavsdk_grpc import ftp as F\n"
+             "print([n for n in dir(F) if not n.startswith('_')])\n"
+             "print(inspect.signature(F.Ftp.list_directory), inspect.signature(F.Ftp.download), inspect.signature(F.Ftp.are_files_identical))\n"
+             "async def main():\n"
+             "    d = System()\n"
+             "    await d.connect(system_address='udpin://0.0.0.0:14540')\n"
+             "    async for s in d.core.connection_state():\n"
+             "        if s.is_connected: break\n"
+             "    l = await d.ftp.list_directory('log')\n"
+             "    print('entries', type(l.entries), len(l.entries))\n"
+             "    for e in list(l.entries)[:6]:\n"
+             "        print(repr(e), type(e), [a for a in dir(e) if not a.startswith('_')] if not isinstance(e, str) else '')\n"
+             "asyncio.run(main())\n"
+             "import os; os._exit(0)\n"
+             "EOF", timeout=80),
+]
+GROUPS["round4"] = ROUND4
+
 # ROS 2 Humble runs in a container on the host network (see ci/ros_setup.sh);
 # PX4 SITL runs on the host. The work directory is mounted at the same path.
 ROS = "source /opt/ros/humble/setup.bash && source /ws_px4/install/setup.bash"

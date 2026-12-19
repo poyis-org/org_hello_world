@@ -134,7 +134,7 @@ def main():
         packed = download(conn, uri)
         raw = read_maybe_xz(packed)
         print(f'  下載 {len(packed)} B（解壓後 {len(raw)} B），{time.monotonic() - t0:.1f} 秒')
-        # file_crc 是對哪個檔案算的，我沒有在 generate_crc.py 確認，兩種都比一下
+        # 總表的 file_crc 是對 JSON 原文算的（2026-12-19 在 v1.17 SITL 實測）；兩種都比，印出哪個對得上
         hit = 'JSON 原文' if mav_crc32(raw) == crc else ('壓縮檔' if mav_crc32(packed) == crc else '都不符')
         print(f'  CRC 比對：{hit}')
         cache.put(0, crc, raw)
@@ -157,7 +157,8 @@ def main():
             for u in general.uris(type_id):
                 try:
                     t0 = time.monotonic()
-                    data = read_maybe_xz(download(conn, u))
+                    packed = download(conn, u)
+                    data = read_maybe_xz(packed)
                     src = f'{u}（{time.monotonic() - t0:.1f} 秒）'
                     break
                 except Exception as ex:       # 主要網址失敗就換備用
@@ -165,9 +166,12 @@ def main():
             if data is None:
                 print(f'  {name}：全部網址都失敗')
                 continue
-            ok = '相符' if mav_crc32(data) == fcrc else f'不符（算出 0x{mav_crc32(data):08x}）'
+            # 各類檔案的 fileCrc 是對 .xz 壓縮檔算的（v1.17 的 CMakeLists 傳給 generate_component_general.py 的是 .xz 檔），
+            # 總表自己的 file_crc 才是對 JSON 原文算的（2026-12-19 在 v1.17 SITL 實測）
+            got = mav_crc32(packed)
+            ok = '相符' if got == fcrc else f'不符（算出 0x{got:08x}）'
             print(f'  {name}：CRC {ok}')
-            if mav_crc32(data) == fcrc:
+            if got == fcrc:
                 cache.put(type_id, fcrc, data)
         path = os.path.join(OUT, f'{name}.json')
         with open(path, 'wb') as f:
