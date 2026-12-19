@@ -26,7 +26,9 @@ jobs:
         run: |
           git clone --depth 1 --branch "$AP_REF" https://github.com/ArduPilot/ardupilot.git "$AP_DIR"
           cd "$AP_DIR"
-          git submodule update --init --recursive --depth 1 modules/waf modules/mavlink modules/DroneCAN/DSDL modules/DroneCAN/pydronecan modules/DroneCAN/dronecan_dsdlc modules/DroneCAN/libcanard modules/littlefs modules/lwip modules/Micro-XRCE-DDS-Client modules/Micro-CDR || true
+          for m in modules/waf modules/mavlink modules/DroneCAN/DSDL modules/DroneCAN/pydronecan modules/DroneCAN/dronecan_dsdlc modules/DroneCAN/libcanard modules/littlefs modules/lwip modules/Micro-XRCE-DDS-Client modules/Micro-CDR; do
+            if git config -f .gitmodules --get-regexp path | grep -q " $m$"; then git submodule update --init --recursive --depth 1 "$m"; else echo "skip $m (not in this tag)"; fi
+          done
           grep THISFIRMWARE ArduCopter/version.h
       - uses: actions/setup-python@v5
         with:
