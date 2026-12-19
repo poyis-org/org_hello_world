@@ -1,4 +1,4 @@
-"""用 MAVSDK 轉雲台並拍照（沒有實測，Python 名稱憑記憶）"""
+"""用 MAVSDK 轉雲台並拍照（2026-12-19 用 mavsdk-grpc 4.5.0 在 PX4 v1.17 SITL 跑過，模擬裡沒有 v2 相機）"""
 import asyncio
 
 from mavsdk_grpc import System

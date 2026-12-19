@@ -1,4 +1,4 @@
-"""用 pymavlink 把雲台轉到朝下並拍一張照片（沒有實測）"""
+"""用 pymavlink 把雲台轉到朝下並拍一張照片（2026-12-19 在 PX4 v1.17 SITL 驗證）"""
 import math
 import os
 import time
