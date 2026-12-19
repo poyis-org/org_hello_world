@@ -1,0 +1,45 @@
+name: ArduPilot differences probe (ArduCopter 4.7.3 SITL)
+
+on:
+  push:
+    branches: [claude/project-thread-vdlkr7]
+    paths: ["mavlink-examples/ardupilot/**", ".github/workflows/ardupilot-sitl-probe.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      AP_DIR: /home/runner/ardupilot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone ArduPilot Copter-4.7.3
+        run: |
+          git clone --depth 1 --branch Copter-4.7.3 https://github.com/ArduPilot/ardupilot.git "$AP_DIR"
+          cd "$AP_DIR"
+          git submodule update --init --recursive --depth 1 modules/waf modules/mavlink modules/DroneCAN/DSDL modules/DroneCAN/pydronecan modules/DroneCAN/dronecan_dsdlc modules/DroneCAN/libcanard modules/littlefs modules/lwip modules/Micro-XRCE-DDS-Client modules/Micro-CDR
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python build tools
+        run: pip install empy==3.3.4 pexpect future lxml dronecan pymavlink setuptools
+      - name: Build ArduCopter SITL
+        run: |
+          cd "$AP_DIR"
+          ./waf configure --board sitl
+          ./waf copter
+      - name: Run SITL and probe
+        run: |
+          mkdir -p /tmp/sitl && cd /tmp/sitl
+          "$AP_DIR/build/sitl/bin/arducopter" --model + --speedup 1 -w \
+            --defaults "$AP_DIR/Tools/autotest/default_params/copter.parm" -I0 > sitl.log 2>&1 &
+          sleep 5
+          pip show pymavlink | head -2
+          timeout 900 python "$GITHUB_WORKSPACE/mavlink-examples/ardupilot/ap_probe.py" 2>&1 | tee probe.log || true
+          echo "==== RESULTS"; grep '^RESULT' probe.log || true
+          echo "==== SITL log tail"; tail -40 sitl.log
+          ls -la /tmp/sitl /tmp/sitl/logs 2>/dev/null || true
