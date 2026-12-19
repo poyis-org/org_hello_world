@@ -15,13 +15,12 @@
 4. --csv 時，每則 ATTITUDE 記一列：我們收到的時間（ns）、它的 time_boot_ms、姿態角。
    ulog_align.py 用這份檔案和飛控的 ULog 驗證對齊。
 5. --probe-odometry N：每 0.1 秒送一則 ODOMETRY，time_usec 填「現在 - N 毫秒」，位置姿態全填 NaN
-   （EKF 不會用 NaN），只用來觀察 PX4 的 vehicle_visual_odometry.timestamp_sample。只在 SITL 用。
+   （不是真的位置，SITL 裡照常起飛降落），只用來觀察 PX4 的 vehicle_visual_odometry.timestamp_sample。只在 SITL 用。
 
 我們的時鐘用 time.time_ns()（UTC），跟 ROS 2 不開 use_sim_time 時的時鐘一樣。
 """
 import argparse
 import csv
-import math
 import time
 
 from pymavlink import mavutil
