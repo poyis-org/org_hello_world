@@ -139,7 +139,7 @@ jobs:
           from pymavlink import mavutil
           m = mavutil.mavlink_connection('tcp:127.0.0.1:5760', source_system=1, source_component=191)
           m.wait_heartbeat(timeout=20)
-          for name in ('RTC_TYPES', 'RTC_TZ_MIN', 'SR0_EXTRA3', 'LOG_DISARMED', 'VISO_DELAY_MS'):
+          for name in ('BRD_RTC_TYPES', 'BRD_RTC_TZ_MIN', 'SR0_EXTRA3', 'LOG_DISARMED', 'VISO_DELAY_MS'):
               m.mav.param_request_read_send(m.target_system, m.target_component, name.encode(), -1)
               msg = m.recv_match(type='PARAM_VALUE', blocking=True, timeout=5)
               print('PARAM', name, None if msg is None else (msg.param_id, msg.param_value))

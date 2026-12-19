@@ -454,7 +454,7 @@ TIMESYNC = [
          helpers=[f"for s in 20 25 15 15; do sleep $s; {SHOW_TS}; done",
                   f"sleep 30; {PX4C} takeoff; sleep 20; {PX4C} land"],
          cmd="python3 mavlink_timesync.py --seconds 85 --csv onboard.csv --probe-odometry 30",
-         post=CLOSE_LOG + [f"python3 ulog_align.py {NEWEST_ULOG} onboard.csv --out aligned.csv; head -3 aligned.csv"],
+         post=CLOSE_LOG + [f"python3 ulog_align.py {NEWEST_ULOG} onboard.csv --out aligned.csv --windows; head -3 aligned.csv"],
          timeout=130, collect=["onboard.csv"]),
 ]
 GROUPS["timesync"] = TIMESYNC

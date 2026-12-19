@@ -2,14 +2,14 @@
 """把機上電腦的紀錄（用機上電腦時鐘）對到 PX4 的 ULog（用 PX4 開機時間）。
 
 用法：
-  python3 ulog_align.py 飛控.ulg 機上電腦.csv [--column t_ns] [--out aligned.csv]
+  python3 ulog_align.py 飛控.ulg 機上電腦.csv [--column t_ns] [--out aligned.csv] [--windows]
     機上電腦.csv 至少要有一欄機上電腦的時間（預設欄名 t_ns，單位 ns；欄名結尾是 _us 就當微秒）。
     mavlink_timesync.py --csv 產生的檔案多了 time_boot_ms，會順便算傳輸延遲來檢查對齊。
   python3 ulog_align.py 飛控.ulg                      # 只印 ULog 裡跟時間有關的資訊
 
 兩種對法：
-A. timesync_status：PX4 每秒記一次 estimated_offset（= PX4 - 機上電腦），
-   要機上電腦有回 PX4 的 TIMESYNC（MAVROS 預設會）或走 uXRCE-DDS（SYNCT=1）。準到毫秒以下。
+A. timesync_status：PX4 每秒記一次 estimated_offset（= PX4 - 機上電腦）和這一筆的原始值 observed_offset，
+   要機上電腦有回 PX4 的 TIMESYNC（MAVROS 預設會）或走 uXRCE-DDS（SYNCT=1）。兩種都換算一次給你比較。
 B. boot_time_utc_us：ULog 開頭記的「開機那一刻的 UTC」，機上電腦用 UTC 時鐘時可以用。
    PX4 的 UTC 來自 GPS（差 5 秒以上才校）或 SITL 主機時鐘，誤差可能到秒級，只適合粗對。
 需要 pyulog（pip install pyulog）。
@@ -24,8 +24,9 @@ from pyulog import ULog
 from tslib import OffsetTrack, interp, percentile, pick_timesync_instance
 
 
-def timesync_track(ulog):
-    """回傳 (OffsetTrack, 說明文字)，沒有可用的 timesync_status 就回 (None, 原因)。"""
+def timesync_track(ulog, column='estimated_offset'):
+    """回傳 (OffsetTrack, 說明文字)，沒有可用的 timesync_status 就回 (None, 原因)。
+    column 用 estimated_offset（PX4 濾波後、它自己在用的值）或 observed_offset（每一筆的原始值）。"""
     inst = []
     for d in ulog.data_list:
         if d.name == 'timesync_status':
@@ -35,13 +36,13 @@ def timesync_track(ulog):
     if chosen is None:
         return None, 'ULog 裡沒有 timesync_status（PX4 沒有發起過同步，或機上電腦沒回應）'
     d = ulog.get_dataset('timesync_status', chosen)
-    t, est, rtt = d.data['timestamp'], d.data['estimated_offset'], d.data['round_trip_time']
+    t, off, rtt = d.data['timestamp'], d.data[column], d.data['round_trip_time']
     names = {0: '不明（MAVLink 的同步在 v1.17.0 標成 0）', 1: 'MAVLink', 2: 'DDS'}
     src = int(d.data['source_protocol'][-1])
     info = (f'timesync_status 實例 {chosen}（全部 {inst}），來源 {names.get(src, src)}，{len(t)} 筆，'
-            f'estimated_offset 從 {est[0]} 到 {est[-1]} us（差 {int(est[-1]) - int(est[0])} us），'
+            f'{column} 從 {off[0]} 到 {off[-1]} us（差 {int(off[-1]) - int(off[0])} us），'
             f'RTT 中位數 {percentile(list(rtt), 50):.0f} us')
-    return OffsetTrack([int(x) for x in t], [int(x) for x in est]), info
+    return OffsetTrack([int(x) for x in t], [int(x) for x in off]), info
 
 
 def boot_time_utc(ulog):
@@ -56,11 +57,13 @@ def main():
     ap.add_argument('csv', nargs='?')
     ap.add_argument('--column', default='t_ns')
     ap.add_argument('--out')
+    ap.add_argument('--windows', action='store_true', help='延遲檢查分成每 10 秒一段印出來')
     a = ap.parse_args()
 
     ulog = ULog(a.ulog)
     track, info = timesync_track(ulog)
     print(info)
+    raw, _ = timesync_track(ulog, 'observed_offset')
     boot_utc = boot_time_utc(ulog)
     print(f'boot_time_utc_us = {boot_utc}' if boot_utc else 'ULog 沒有 boot_time_utc_us（PX4 開機時不知道 UTC）')
     if track and boot_utc:
@@ -79,7 +82,8 @@ def main():
 
     methods = {}
     if track:
-        methods['timesync_status'] = [track.companion_to_px4(t) for t in comp_us]
+        methods['estimated_offset'] = [track.companion_to_px4(t) for t in comp_us]
+        methods['observed_offset'] = [raw.companion_to_px4(t) for t in comp_us]
     if boot_utc:
         methods['boot_time_utc_us'] = [t - boot_utc for t in comp_us]
     if not methods:
@@ -93,10 +97,17 @@ def main():
             lat = [(p - b) / 1000 for p, b in zip(px4, boot_us)]
             print(f'[{name}] 換算後收到時間 - time_boot_ms：最小 {min(lat):.2f} ms、中位數 {percentile(lat, 50):.2f} ms、'
                   f'95% {percentile(lat, 95):.2f} ms、最大 {max(lat):.2f} ms（{len(lat)} 筆）')
+            if a.windows:
+                # 每 10 秒（PX4 時間）一段，看延遲大的是不是集中在某個時段
+                seg = {}
+                for b, l in zip(boot_us, lat):
+                    seg.setdefault(b // 10_000_000, []).append(l)
+                print('    ' + '；'.join(f'{k * 10}-{k * 10 + 10} s 中位數 {percentile(v, 50):.1f} 最大 {max(v):.1f}'
+                                        for k, v in sorted(seg.items())))
 
     if a.out:
         # 範例：把 ULog 的 vehicle_attitude 時間軸接上，每一列附上換算後的 PX4 時間
-        best = methods.get('timesync_status') or methods['boot_time_utc_us']
+        best = methods.get('estimated_offset') or methods['boot_time_utc_us']
         with open(a.out, 'w', newline='') as f:
             w = csv.writer(f)
             w.writerow(list(rows[0].keys()) + ['px4_us'])
@@ -105,7 +116,7 @@ def main():
         print(f'寫好 {a.out}（多一欄 px4_us，可以直接跟 ULog 的 timestamp 比）')
 
     # 示範用 PX4 時間去內插 ULog 的資料：比對 CSV 的偏航和 ULog 的 vehicle_attitude
-    if 'yaw' in rows[0] and 'timesync_status' in methods:
+    if 'yaw' in rows[0] and 'estimated_offset' in methods:
         try:
             att = ulog.get_dataset('vehicle_attitude')
         except (KeyError, IndexError, ValueError):
@@ -117,7 +128,7 @@ def main():
             yaw = [math.atan2(2 * (w_ * z_ + x_ * y_), 1 - 2 * (y_ * y_ + z_ * z_))
                    for w_, x_, y_, z_ in zip(qw, qx, qy, qz)]
             errs = []
-            for r, p in zip(rows, methods['timesync_status']):
+            for r, p in zip(rows, methods['estimated_offset']):
                 if t[0] <= p <= t[-1]:
                     e = float(r['yaw']) - interp(t, yaw, p)
                     errs.append(abs(math.atan2(math.sin(e), math.cos(e))))

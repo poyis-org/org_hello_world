@@ -67,9 +67,10 @@ def main():
     pending = {}                    # 我們送出的 ts1 -> True，用來認自己的回覆
     replies_to_fc = 0
     fc_requests = []                # 飛控的請求：(我們收到的時間 ns, ts1)
-    reply_targets = {}              # 飛控回覆裡 target_system/component 的值 -> 次數
     st_offsets = []                 # SYSTEM_TIME 估的 offset（微秒）
-    samples = []                    # (offset_us, rtt_us, 結果)
+    st_minus_ts = []                # 同一時刻 SYSTEM_TIME 估的 offset - TIMESYNC 濾波後的 offset
+    samples = []                    # (offset_us, rtt_us, 結果, 收到的時間 ns)
+    att_latency_ms = []             # 收到 ATTITUDE 的時間 - (time_boot_ms + offset)：傳輸延遲
     writer = None
     if a.csv:
         f = open(a.csv, 'w', newline='')
@@ -115,14 +116,17 @@ def main():
                         replies_to_fc += 1
                 elif msg.ts1 in pending:                          # 回答我們的請求
                     pending.pop(msg.ts1)
-                    key = (getattr(msg, 'target_system', None), getattr(msg, 'target_component', None))
-                    reply_targets[key] = reply_targets.get(key, 0) + 1
                     off_ns, rtt_ns = timesync_sample(msg.ts1, msg.tc1, now)
-                    samples.append((off_ns / 1000, rtt_ns / 1000, filt.add(off_ns / 1000, rtt_ns / 1000)))
+                    samples.append((off_ns / 1000, rtt_ns / 1000, filt.add(off_ns / 1000, rtt_ns / 1000), now))
             elif kind == 'SYSTEM_TIME' and msg.time_unix_usec > 0:
                 st_offsets.append(offset_from_system_time(msg.time_unix_usec, msg.time_boot_ms))
-            elif kind == 'ATTITUDE' and writer:
-                writer.writerow([now, msg.time_boot_ms, f'{msg.roll:.5f}', f'{msg.pitch:.5f}', f'{msg.yaw:.5f}'])
+                if filt.sequence:
+                    st_minus_ts.append(st_offsets[-1] - filt.offset_us)
+            elif kind == 'ATTITUDE':
+                if filt.sequence:
+                    att_latency_ms.append((now / 1000 - (msg.time_boot_ms * 1000 + filt.offset_us)) / 1000)
+                if writer:
+                    writer.writerow([now, msg.time_boot_ms, f'{msg.roll:.5f}', f'{msg.pitch:.5f}', f'{msg.yaw:.5f}'])
 
         if mono >= next_print:
             next_print += 2.0
@@ -140,21 +144,26 @@ def main():
     print(f'我們的請求：收到回覆 {len(samples)} 個，用了 {len(used)} 個，'
           f'RTT 中位數 {percentile([s[1] for s in samples], 50) / 1000:.2f} ms，'
           f'最大 {max([s[1] for s in samples], default=0) / 1000:.2f} ms')
-    if samples:
-        raw = [s[0] for s in used] or [s[0] for s in samples]
-        print(f'offset 濾波後 {filt.offset_us:.0f} us，原始樣本中位數 {percentile(raw, 50):.0f} us，'
-              f'樣本最大-最小 {max(raw) - min(raw):.0f} us，重置 {filt.resets} 次')
-    if st_offsets:
-        print(f'SYSTEM_TIME 估的 offset 中位數 {percentile(st_offsets, 50):.0f} us，'
-              f'和 TIMESYNC 差 {(percentile(st_offsets, 50) - filt.offset_us) / 1000:.1f} ms（共 {len(st_offsets)} 則）')
+    if len(used) > 100:
+        # 兩邊時鐘走的速度差：前 50 個和後 50 個樣本的 offset 平均值相減，除以經過的時間
+        a0, a1 = used[:50], used[-50:]
+        d_off = sum(x[0] for x in a1) / 50 - sum(x[0] for x in a0) / 50
+        d_t = (sum(x[3] for x in a1) - sum(x[3] for x in a0)) / 50 / 1000
+        print(f'offset 濾波後 {filt.offset_us:.0f} us，重置 {filt.resets} 次；'
+              f'offset 每秒變 {d_off / d_t * 1e6:.0f} us，也就是兩邊時鐘速度差 {d_off / d_t * 1e6:.0f} ppm')
+    if att_latency_ms:
+        print(f'ATTITUDE 傳輸延遲（收到時間 - time_boot_ms 換算後）：中位數 {percentile(att_latency_ms, 50):.2f} ms、'
+              f'95% {percentile(att_latency_ms, 95):.2f} ms、最大 {max(att_latency_ms):.2f} ms（{len(att_latency_ms)} 則）')
+    if st_minus_ts:
+        print(f'SYSTEM_TIME 估的 offset 減同一時刻 TIMESYNC 的 offset：中位數 {percentile(st_minus_ts, 50) / 1000:.1f} ms、'
+              f'範圍 {min(st_minus_ts) / 1000:.1f} 到 {max(st_minus_ts) / 1000:.1f} ms（共 {len(st_offsets)} 則）')
     else:
-        print('沒收到 SYSTEM_TIME（ArduPilot 要開 SR_EXTRA3；PX4 一般連線模式不送）')
+        print('沒收到 SYSTEM_TIME（ArduPilot 要設 SR_EXTRA3 或加 --request-system-time；PX4 的 Normal 模式連線不送）')
     if len(fc_requests) > 1:
         span = (fc_requests[-1][0] - fc_requests[0][0]) / 1e9
         ts = [r[1] for r in fc_requests]
         print(f'飛控的請求 {len(fc_requests)} 次，平均每 {span / (len(fc_requests) - 1):.2f} s 一次；'
               f'ts1 的最後幾位數：{[t % 1000 for t in ts[:5]]}')
-    print(f'飛控回覆裡的 (target_system, target_component)：{reply_targets}')
     if writer:
         f.close()
         print(f'ATTITUDE 收到時間寫在 {a.csv}')
