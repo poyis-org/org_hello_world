@@ -1,6 +1,6 @@
 import asyncio
 from mavsdk_grpc import System
-from mavsdk_grpc.ftp import FtpError
+from mavsdk_grpc.ftp import FilesystemEntry, FtpError
 
 
 async def main():
@@ -10,11 +10,13 @@ async def main():
         if state.is_connected:
             break
 
-    root = "/fs/microsd/log"
+    root = "/fs/microsd/log"          # SITL 改成 "log"
+    # list_directory() 回傳 entries：每一項有 name、entry_type、size_bytes（mavsdk-grpc 4.5.0 實測）
     listing = await drone.ftp.list_directory(root)
-    day = sorted(listing.dirs)[-1]
+    DIR = FilesystemEntry.EntryType.DIRECTORY
+    day = sorted(e.name for e in listing.entries if e.entry_type == DIR)[-1]
     files = await drone.ftp.list_directory(f"{root}/{day}")
-    name = sorted(f for f in files.files if f.endswith(".ulg"))[-1]
+    name = sorted(e.name for e in files.entries if e.name.endswith(".ulg"))[-1]
     remote = f"{root}/{day}/{name}"
 
     try:

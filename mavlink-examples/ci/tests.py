@@ -275,6 +275,44 @@ ROUND4 = [
 ]
 GROUPS["round4"] = ROUND4
 
+# Round 5: events_listen with metadata fetched after SITL is up; the fixed ftp_mavsdk.py on SITL paths
+PX4CMD = "$PX4_DIR/build/px4_sitl_default/bin/px4-commander --instance 0"
+ROUND5 = [
+    dict(name="events_listen_dialect3", dir="events", doc="事件與元件中繼資料深入", pre=[GEN_DIALECT_Q],
+         env={"MAVLINK_DIALECT": "px4common"},
+         helpers=[f"sleep 12; {PX4CMD} arm; sleep 4; {PX4CMD} takeoff; sleep 12; {PX4CMD} land"],
+         cmd="python3 fetch_metadata.py >/dev/null && ls metadata && timeout -s INT 50 python3 events_listen.py --meta metadata/events.json --drop 0.3",
+         timeout=80),
+    dict(name="ftp_make_flight_log_r5", dir="sitl", doc="(準備)", cmd="python3 sitl_smoke.py", timeout=200),
+    dict(name="ftp_mavsdk_probe3", dir="ftp", doc="MAVFTP 與飛行日誌深入（MAVSDK 介面）",
+         cmd="timeout -s KILL 60 python3 - <<'EOF'\n"
+             "import asyncio\n"
+             "from mavsdk_grpc import System\n"
+             "from mavsdk_grpc.ftp import FilesystemEntry\n"
+             "print(list(FilesystemEntry.EntryType))\n"
+             "async def main():\n"
+             "    d = System()\n"
+             "    await d.connect(system_address='udpin://0.0.0.0:14540')\n"
+             "    async for s in d.core.connection_state():\n"
+             "        if s.is_connected: break\n"
+             "    for path in ('log',):\n"
+             "        l = await d.ftp.list_directory(path)\n"
+             "        for e in l.entries: print(path, repr(e.name), e.entry_type, e.size_bytes)\n"
+             "        day = sorted(e.name for e in l.entries)[-1]\n"
+             "        l2 = await d.ftp.list_directory(path + '/' + day)\n"
+             "        for e in l2.entries: print(day, repr(e.name), e.entry_type, e.size_bytes)\n"
+             "asyncio.run(main())\n"
+             "import os; os._exit(0)\n"
+             "EOF", timeout=80),
+    dict(name="ftp_mavsdk_fixed_sitl", dir="ftp", doc="MAVFTP 與飛行日誌深入",
+         pre=["sed 's#root = \"/fs/microsd/log\"#root = \"log\"#' ftp_mavsdk.py > ftp_mavsdk_sitl.py && grep -n 'root =' ftp_mavsdk_sitl.py"],
+         cmd="timeout -s KILL 150 python3 ftp_mavsdk_sitl.py > out.txt 2>&1; echo \"exit status $?\"; tail -5 out.txt; ls -la *.ulg", timeout=170),
+    dict(name="ftp_mavsdk_fixed_closed_log", dir="ftp", doc="MAVFTP 與飛行日誌深入（CRC，已關閉的日誌）",
+         pre=["sed -e 's#root = \"/fs/microsd/log\"#root = \"log\"#' -e 's#.endswith(\".ulg\"))\\[-1\\]#.endswith(\".ulg\"))[-2]#' ftp_mavsdk.py > ftp_mavsdk_closed.py && grep -n 'root =\\|\\[-2\\]' ftp_mavsdk_closed.py"],
+         cmd="timeout -s KILL 150 python3 ftp_mavsdk_closed.py > out.txt 2>&1; echo \"exit status $?\"; tail -5 out.txt", timeout=170),
+]
+GROUPS["round5"] = ROUND5
+
 # ROS 2 Humble runs in a container on the host network (see ci/ros_setup.sh);
 # PX4 SITL runs on the host. The work directory is mounted at the same path.
 ROS = "source /opt/ros/humble/setup.bash && source /ws_px4/install/setup.bash"

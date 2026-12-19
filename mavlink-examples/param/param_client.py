@@ -1,4 +1,4 @@
-"""PX4 參數客戶端：全抓補漏、單讀、寫入確認。未實測。"""
+"""PX4 參數客戶端：全抓補漏、單讀、寫入確認。2026-12-19 在 PX4 v1.17 SITL 驗證。"""
 import struct
 import time
 from pymavlink import mavutil
