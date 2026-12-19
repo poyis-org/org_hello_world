@@ -37,6 +37,7 @@ class Link:
         self.last_hb = 0
         self.hb_enabled = True
         self.texts = []
+        self.history = []  # (time, msg) of everything received, so nothing read during a wait is lost
 
     def pump(self, seconds, want=None, cond=None):
         """Read for `seconds`, keep sending GCS heartbeats at 1 Hz. Return messages of type `want`."""
@@ -50,6 +51,7 @@ class Link:
             if msg is None:
                 continue
             t = msg.get_type()
+            self.history.append((time.time(), msg))
             if t == "STATUSTEXT":
                 self.texts.append((time.time(), msg.text))
                 print(f"  STATUSTEXT: {msg.text}", flush=True)
@@ -57,6 +59,9 @@ class Link:
                 if cond is None or cond(msg):
                     out.append(msg)
         return out
+
+    def since(self, t0, want, cond=None):
+        return [m for t, m in self.history if t >= t0 and m.get_type() in want and (cond is None or cond(m))]
 
     def wait(self, want, seconds, cond=None):
         end = time.time() + seconds
