@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../mcu"
 BIN=$PX4_DIR/build/px4_sitl_default/bin
 OUT=${OUT:-/tmp/mcu-out}
 mkdir -p "$OUT"
-PXM="$BIN/px4-mavlink --instance 0"
+PXM="timeout 20 $BIN/px4-mavlink --instance 0"
 
 start_px4() {
   local log=$1
@@ -53,8 +53,9 @@ timeout 300 python3 -u gcs_check.py udpin:0.0.0.0:14550 | tee "$OUT/A_gcs.log"
 echo "gcs_check rc=${PIPESTATUS[0]}"
 sleep 10
 $PXM status
-"$BIN/px4-listener" --instance 0 distance_sensor -n 4
-"$BIN/px4-param" --instance 0 show MAV_HB_FORW_EN
+timeout 20 "$BIN/px4-listener" --instance 0 distance_sensor -i 1 || true
+timeout 20 "$BIN/px4-listener" --instance 0 distance_sensor -i 0 || true
+timeout 20 "$BIN/px4-param" --instance 0 show MAV_HB_FORW_EN || true
 echo "----- component log"; cat "$OUT/A_component.log"
 echo "----- px4 log (mavlink lines)"; grep -iE "mavlink|ignore command" "$OUT/A_px4.log" | tail -20
 stop_all
