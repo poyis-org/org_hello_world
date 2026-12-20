@@ -16,6 +16,7 @@ start_px4() {
     setsid "$BIN/px4" -d -i 0 > "$log" 2>&1 &
   for _ in $(seq 120); do grep -q "Ready for takeoff" "$log" && break; sleep 1; done
   sleep 2
+  echo "----- $log (first 25 lines)"; head -25 "$log"
 }
 stop_all() {
   pkill -INT -f "bin/px4 -d -i 0" || true

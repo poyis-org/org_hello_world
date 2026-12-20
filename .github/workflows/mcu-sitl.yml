@@ -5,6 +5,10 @@ on:
     branches: [claude/project-thread-yllf1w]
     paths: ["mavlink-examples/mcu/**", "mavlink-examples/ci/mcu_*.sh", ".github/workflows/mcu-sitl.yml"]
   workflow_dispatch:
+    inputs:
+      ardupilot:
+        description: "also run the ArduPilot job"
+        default: "true"
 
 permissions:
   contents: read
@@ -109,6 +113,7 @@ jobs:
 
   ardupilot:
     needs: firmware
+    if: github.event_name == 'push' || github.event.inputs.ardupilot == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
