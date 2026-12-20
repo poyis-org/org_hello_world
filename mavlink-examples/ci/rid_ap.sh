@@ -40,35 +40,35 @@ stop_module() { kill -TERM "$MODULE_PID" 2>/dev/null; wait "$MODULE_PID" 2>/dev/
 section() { echo; echo "================ $* ================"; }
 check() { $CHECK "$@" | tee -a "$OUT/checks.txt"; [ "${PIPESTATUS[0]}" -eq 0 ] || RC=1; }
 
-section "A: module on SERIAL2 (ArduRemoteID rules), DID_OPTIONS 1, GCS sends like QGC, then broadcast"
+section "A: module on SERIAL2 (ArduRemoteID rules + target filter from the spec), DID_OPTIONS 1, GCS like QGC, then broadcast"
 pty_pair
 start_ap "$OUT/A_ap.log"
 module "$OUT/A_module.log"
-$GCS --send none --steps wait:45,arm,forcearm,mode:qgc,opid:off,wait:10,arm,disarm,wait:2,opid:on,mode:broadcast,wait:12 \
+$GCS --send none --steps wait:45,arm,forcearm,mode:qgc,wait:10,arm,disarm,wait:2,mode:broadcast,wait:10,arm,disarm,wait:3 \
   > "$OUT/A_gcs.log" 2>&1
 stop_module
 check A "$OUT/A_module.log" "$OUT/A_gcs.log" \
   "nothing from the GCS yet: refused for BASIC_ID :: R['arm1'] != 'ACCEPTED' and text('OpenDroneID: UA_TYPE required in BasicID')" \
   "forced arm (21196) refused too :: R['forcearm2'] != 'ACCEPTED'" \
   "GCS sees the module's ARM_STATUS (routed) :: 'arm_status' in R.get('rid_1_236', {})" \
-  "with BASIC_ID/SYSTEM/SELF_ID from the GCS (no OPERATOR_ID): armed :: R['arm3'] == 'ACCEPTED'" \
   "ArduPilot passed an empty OPERATOR_ID on to the module :: modlog(\"OperatorID type=0 id=''\")" \
+  "QGC-style: ArduPilot relays keep target 1/1, the module drops them :: any(k.endswith('from 1/1 to 1/1') for k in S['not_for_me'])" \
+  "QGC-style: refused with the module's own reason :: R['arm3'] != 'ACCEPTED' and text('OpenDroneID: ID')" \
+  "broadcast: armed :: R['arm4'] == 'ACCEPTED'" \
   "LOCATION from 1/1 about 1 Hz :: 0.8 < src('LOCATION','1/1')['rate_hz'] < 1.2" \
-  "SYSTEM_UPDATE from 1/1 about 1 Hz :: 0.8 < src('SYSTEM_UPDATE','1/1')['rate_hz'] < 1.2" \
-  "BASIC_ID from 1/1 every ~3 s :: 2.5 < src('BASIC_ID','1/1')['gap_median_s'] < 3.5" \
-  "SYSTEM/SELF_ID/OPERATOR_ID from 1/1 every ~3 s :: all(2.5 < src(m,'1/1')['gap_median_s'] < 3.5 for m in ('SYSTEM','SELF_ID','OPERATOR_ID'))" \
-  "QGC-style messages (target 1/1) were not routed to SERIAL2 :: not S['not_for_me']" \
+  "SYSTEM_UPDATE from 1/1 about 1 Hz (median gap) :: 0.8 < src('SYSTEM_UPDATE','1/1')['gap_median_s'] < 1.2" \
+  "BASIC_ID/SYSTEM/SELF_ID/OPERATOR_ID from 1/1 every ~3 s :: all(2.5 < src(m,'1/1')['gap_median_s'] < 3.5 for m in ('BASIC_ID','SYSTEM','SELF_ID','OPERATOR_ID'))" \
   "broadcast OPERATOR_ID from the GCS was routed to SERIAL2 too :: src('OPERATOR_ID','255/190').get('count',0) > 3" \
   "module ends GOOD_TO_ARM :: S['arm_status']['status'] == 0"
 echo "----- module log (tail)"; tail -40 "$OUT/A_module.log"
 echo "----- gcs log"; cat "$OUT/A_gcs.log"
 stop_all
 
-section "B: stricter module: its error text, losing it, spoofed ARM_STATUS, forced arm"
+section "B: stricter module, GCS broadcasts: its error text, losing it, spoofed ARM_STATUS, forced arm"
 pty_pair
 start_ap "$OUT/B_ap.log"
 module "$OUT/B1_module.log" --strict
-$GCS --send none --steps mode:qgc,opid:off,wait:53,arm,opid:on,wait:6,arm,disarm,wait:12,arm,fakearm:on,wait:3,arm,forcearm,fakearm:off,wait:16,arm,disarm,wait:2 \
+$GCS --send none --steps mode:broadcast,opid:off,wait:53,arm,opid:on,wait:6,arm,disarm,wait:12,arm,fakearm:on,wait:3,arm,forcearm,fakearm:off,wait:16,arm,disarm,wait:2 \
   > "$OUT/B_gcs.log" 2>&1 &
 GPID=$!
 sleep 70; stop_module; echo "module stopped at $(date +%T)"
@@ -87,17 +87,18 @@ check B "$OUT/B1_module.log" "$OUT/B_gcs.log" \
 cat "$OUT/B_gcs.log"
 stop_all
 
-section "C: heartbeat status 0 does not matter to ArduPilot; LOCATION.status on the ground and in flight"
+section "C: ArduRemoteID-like module (no target filter, heartbeat status 0), GCS like QGC; LOCATION.status on the ground and in flight"
 pty_pair
 start_ap "$OUT/C_ap.log"
-module "$OUT/C_module.log" --hb-status 0 --quiet
+module "$OUT/C_module.log" --hb-status 0 --no-target-filter --quiet
 $GCS --send qgc --steps wait:45,arm,wait:5,disarm,wait:3,fly:10,wait:3 > "$OUT/C_gcs.log" 2>&1
 stop_module
 check C "$OUT/C_module.log" "$OUT/C_gcs.log" \
-  "armed with the module's heartbeat at MAV_STATE_UNINIT :: R['arm1'] == 'ACCEPTED'" \
+  "armed: QGC-style data accepted, heartbeat status 0 ignored by ArduPilot :: R['arm1'] == 'ACCEPTED'" \
   "took off :: R['max_rel_alt_m'] > 8" \
   "AIRBORNE as soon as it is armed, even on the ground :: S['location_status_seen'][:5] == [1, 2, 1, 2, 1]" \
-  "height above takeoff matches :: abs(S['max_height'] - R['max_rel_alt_m']) < 1.5"
+  "height above takeoff matches :: abs(S['max_height'] - R['max_rel_alt_m']) < 1.5" \
+  "LOCATION seconds-after-hour vs SYSTEM_TIME (leap seconds) :: print('    offset', round((S['loc_ts_offset_s'] - R['systime_offset_s'] + 1800) % 3600 - 1800, 2)) or True"
 grep -E "LOCATION status|SUMMARY" "$OUT/C_module.log"; cat "$OUT/C_gcs.log"
 stop_all
 

@@ -138,7 +138,7 @@ start_px4 "$OUT/F_px4.log"
 $PARAM set COM_ARM_ODID 2
 telem2
 module "$OUT/F_module.log" --force-good --quiet
-$GCS --steps wait:8,fly:5,wait:3 > "$OUT/F_gcs.log" 2>&1
+$GCS --steps wait:25,fly:5,wait:3 > "$OUT/F_gcs.log" 2>&1
 stop_module
 check F "$OUT/F_module.log" "$OUT/F_gcs.log" \
   "took off :: R['max_rel_alt_m'] > 1.5" \

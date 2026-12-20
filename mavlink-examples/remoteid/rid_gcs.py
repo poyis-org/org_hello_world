@@ -57,6 +57,7 @@ odid_at_gcs = {}                  # ODID messages that reached the GCS: name -> 
 arm_count = 0
 last_arm_status_rx = None
 vehicle_armed = False
+systime_offsets = []             # autopilot UTC (SYSTEM_TIME) minus this computer's clock
 
 
 def log(text):
@@ -112,6 +113,8 @@ def handle(msg):
         elif vehicle is None and msg.autopilot != M.MAV_AUTOPILOT_INVALID and msg.type != M.MAV_TYPE_GCS:
             vehicle = (s, c, msg.autopilot)
             log(f"vehicle {s}/{c} autopilot {'PX4' if msg.autopilot == M.MAV_AUTOPILOT_PX4 else 'ArduPilot'}")
+    elif name == "SYSTEM_TIME" and msg.time_unix_usec:
+        systime_offsets.append(msg.time_unix_usec / 1e6 - time.time())
     elif name == "STATUSTEXT":
         log(f"TEXT [{msg.severity}] {msg.text}")
     elif name == "OPEN_DRONE_ID_ARM_STATUS":
@@ -206,6 +209,8 @@ if vehicle[2] == M.MAV_AUTOPILOT_ARDUPILOTMEGA:
     # ArduPilot streams nothing to a GCS until asked; GLOBAL_POSITION_INT is enough here
     conn.mav.request_data_stream_send(vehicle[0], vehicle[1], M.MAV_DATA_STREAM_POSITION, 2, 1)
 
+command(M.MAV_CMD_SET_MESSAGE_INTERVAL, M.MAVLINK_MSG_ID_SYSTEM_TIME, 1e6, timeout=2)
+
 for step in args.steps.split(","):
     key, _, val = step.partition(":")
     if key == "wait":
@@ -233,6 +238,9 @@ for step in args.steps.split(","):
     elif key == "mark":
         log(f"MARK {val}")
 
+if systime_offsets:
+    systime_offsets.sort()
+    result("systime_offset_s", round(systime_offsets[len(systime_offsets) // 2], 2))
 for rid, info in rid_seen.items():
     result(f"rid_{rid.replace('/', '_')}", info)
 result("odid_at_gcs", {k: {"from": sorted(v["from"]), "count": v["count"]} for k, v in sorted(odid_at_gcs.items())})

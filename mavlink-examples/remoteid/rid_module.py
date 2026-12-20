@@ -47,6 +47,8 @@ ap.add_argument("--hb-status", type=int, default=M.MAV_STATE_STANDBY, help="HEAR
 ap.add_argument("--request-basic-id", action="store_true", help="send MAV_CMD_SET_MESSAGE_INTERVAL for OPEN_DRONE_ID_BASIC_ID")
 ap.add_argument("--strict", action="store_true",
                 help="also treat an empty OPERATOR_ID / SELF_ID text as missing (ArduRemoteID only checks arrival)")
+ap.add_argument("--no-target-filter", action="store_true",
+                help="accept OPEN_DRONE_ID_* whatever their target (ArduRemoteID does not check target fields)")
 ap.add_argument("--force-good", action="store_true", help="always report GOOD_TO_ARM")
 ap.add_argument("--duration", type=float, default=0, help="stop after this many seconds")
 ap.add_argument("--quiet", action="store_true", help="no AIR lines")
@@ -135,8 +137,10 @@ def handle(msg, now):
         ignored_rid += 1
         return
     if not for_me(msg):
-        not_for_me[name] = not_for_me.get(name, 0) + 1
-        return
+        key = f"{name.replace('OPEN_DRONE_ID_', '')} from {src_sys}/{src_comp} to {msg.target_system}/{msg.target_component}"
+        not_for_me[key] = not_for_me.get(key, 0) + 1
+        if not args.no_target_filter:
+            return
     stats.setdefault((name, src_sys, src_comp), []).append(now)
     if name == "OPEN_DRONE_ID_SYSTEM_UPDATE":
         # merge into SYSTEM like ArduRemoteID: only counts once a full SYSTEM arrived
