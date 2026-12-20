@@ -11,6 +11,7 @@ PXM="$BIN/px4-mavlink --instance 0"
 
 start_px4() {
   local log=$1
+  mkdir -p "$PX4_DIR/build/px4_sitl_default/rootfs/0"   # PX4 does not create it (the runner in ci/runner.py does the same)
   rm -f "$PX4_DIR"/build/px4_sitl_default/rootfs/0/parameters*.bson "$PX4_DIR"/build/px4_sitl_default/rootfs/0/dataman
   PX4_SIM_MODEL=sihsim_quadx PX4_SIMULATOR=sihsim HEADLESS=1 PX4_SIM_SPEED_FACTOR=1 \
     setsid "$BIN/px4" -d -i 0 > "$log" 2>&1 &
