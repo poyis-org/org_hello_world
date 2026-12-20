@@ -101,4 +101,19 @@ check C "$OUT/C_module.log" "$OUT/C_gcs.log" \
 grep -E "LOCATION status|SUMMARY" "$OUT/C_module.log"; cat "$OUT/C_gcs.log"
 stop_all
 
+section "D: beginner hello_rid.py"
+pty_pair
+start_ap "$OUT/D_ap.log"
+python3 -u hello_rid.py /tmp/ttyRID,57600 > "$OUT/D_hello.log" 2>&1 &
+HPID=$!
+$GCS --send qgc --steps wait:45,arm,disarm,wait:3 > "$OUT/D_gcs.log" 2>&1
+kill "$HPID"; wait "$HPID" 2>/dev/null
+check D "$OUT/D_hello.log" "$OUT/D_gcs.log" \
+  "hello_rid joined system 1 :: modlog('autopilot is system 1, joining it as component 236')" \
+  "it printed LOCATION from 1/1 :: modlog('1/1 LOCATION')" \
+  "it printed the operator ID that ArduPilot passed on :: modlog('1/1 OPERATOR_ID')" \
+  "ArduCopter armed with DID_OPTIONS 1 :: R['arm1'] == 'ACCEPTED'"
+head -30 "$OUT/D_hello.log"; cat "$OUT/D_gcs.log"
+stop_all
+
 exit $RC

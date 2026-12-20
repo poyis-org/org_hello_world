@@ -85,7 +85,7 @@ jobs:
         run: |
           mkdir -p "$PX4_DIR" && tar xzf /home/runner/px4-sitl.tgz -C "$PX4_DIR"
           sudo apt-get update && sudo apt-get install -y socat
-          python3 -m pip install --break-system-packages pymavlink
+          python3 -m pip install --break-system-packages pymavlink pyserial
           python3 -m pip list 2>/dev/null | grep -i pymavlink
       - name: Run against PX4 SITL
         run: bash mavlink-examples/ci/rid_px4.sh
@@ -120,7 +120,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Python build tools
-        run: pip install empy==3.3.4 pexpect future lxml dronecan pymavlink setuptools
+        run: pip install empy==3.3.4 pexpect future lxml dronecan pymavlink pyserial setuptools
       - name: Build ArduCopter SITL
         run: |
           cd "$AP_DIR"

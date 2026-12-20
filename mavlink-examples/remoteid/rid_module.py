@@ -199,6 +199,7 @@ def summary():
                                                             "height", "height_reference", "timestamp", "speed_horizontal")}
     out["location_status_seen"] = location_status_seen
     out["max_height"] = max_height
+    out["loc_ts_offset_s"] = round(statistics.median(ts_offsets), 2) if ts_offsets else None
     b = latest.get("OPEN_DRONE_ID_BASIC_ID")
     if b:
         out["basic_id"] = {"id_type": b.id_type, "ua_type": b.ua_type,
@@ -220,6 +221,7 @@ def summary():
 
 location_status_seen = []
 max_height = None
+ts_offsets = []
 running = True
 
 
@@ -254,5 +256,7 @@ while running and not (args.duration and time.monotonic() - T0 > args.duration):
             log(f"LOCATION status -> {msg.status} (0 undeclared, 1 ground, 2 airborne, 3 emergency, 4 RID failure)")
         if msg.height != -1000:
             max_height = msg.height if max_height is None else max(max_height, msg.height)
+        if msg.timestamp != 0xFFFF:   # seconds after the UTC hour vs this computer's UTC clock
+            ts_offsets.append((msg.timestamp - time.time() % 3600 + 1800) % 3600 - 1800)
 
 summary()

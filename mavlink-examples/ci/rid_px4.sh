@@ -35,9 +35,9 @@ pty_pair() {
   socat -d -d pty,raw,echo=0,link=/tmp/ttyFC pty,raw,echo=0,link=/tmp/ttyRID 2> "$OUT/socat.log" &
   for _ in $(seq 20); do [ -e /tmp/ttyRID ] && break; sleep 0.5; done
 }
-telem2() {   # the TELEM2 instance the way the PX4 Remote ID page sets it up: Normal mode, forwarding on
+telem2() {   # like the PX4 Remote ID page: MAV_1_MODE Normal, MAV_1_RATE 0, MAV_1_FORWARD 1
   pty_pair
-  $PXM start -d /tmp/ttyFC -b 57600 -m normal -r 0 -f
+  $PXM start -d /tmp/ttyFC -b 57600 -r 0 -f   # no -m: Normal is the default ("-m normal" is not a valid name)
 }
 module() {   # $1 log, rest: rid_module.py options
   local log=$1; shift
@@ -66,6 +66,7 @@ check A "$OUT/A_module.log" "$OUT/A_gcs.log" \
   "QGC-style messages (target 1/1) never reached the module :: not S['not_for_me']" \
   "broadcast OPERATOR_ID from the GCS reached the module :: src('OPERATOR_ID','255/190').get('count',0) > 3" \
   "broadcast BASIC_ID from the GCS reached the module :: src('BASIC_ID','255/190').get('count',0) > 3"
+echo "----- px4 log, mavlink lines"; grep -iE "mavlink|invalid" "$OUT/A_px4.log" | tail -15
 echo "----- module log (tail)"; tail -25 "$OUT/A_module.log"
 echo "----- gcs log"; cat "$OUT/A_gcs.log"
 stop_all
@@ -75,11 +76,12 @@ start_px4 "$OUT/B_px4.log"
 $PARAM set COM_ARM_ODID 2
 telem2
 module "$OUT/B_module.log" --hb-status 0 --force-good
-$GCS --steps wait:12,arm,wait:2 > "$OUT/B_gcs.log" 2>&1
+$GCS --steps wait:12,arm,forcearm,wait:2 > "$OUT/B_gcs.log" 2>&1
 stop_module
 check B "$OUT/B_module.log" "$OUT/B_gcs.log" \
   "arming refused :: R['arm1'] != 'ACCEPTED'" \
   "PX4 says not ready :: text('Open Drone ID system not ready')" \
+  "forced arm (21196) over MAVLink refused too :: R['forcearm2'] != 'ACCEPTED'" \
   "even though ARM_STATUS said GOOD_TO_ARM :: R.get('rid_1_236', {}).get('arm_status') == 0"
 cat "$OUT/B_gcs.log"
 stop_all
@@ -143,6 +145,22 @@ check F "$OUT/F_module.log" "$OUT/F_gcs.log" \
   "status went ground -> airborne -> ground :: S['location_status_seen'][:3] == [1, 2, 1]" \
   "height above takeoff reached about the flight altitude :: abs(S['max_height'] - R['max_rel_alt_m']) < 1.5"
 grep -E "LOCATION status|SUMMARY" "$OUT/F_module.log"; cat "$OUT/F_gcs.log"
+stop_all
+
+section "G: beginner hello_rid.py"
+start_px4 "$OUT/G_px4.log"
+$PARAM set COM_ARM_ODID 2
+telem2
+python3 -u hello_rid.py /tmp/ttyRID,57600 > "$OUT/G_hello.log" 2>&1 &
+HPID=$!
+$GCS --send broadcast --steps wait:12,arm,disarm,wait:3 > "$OUT/G_gcs.log" 2>&1
+kill "$HPID"; wait "$HPID" 2>/dev/null
+check G "$OUT/G_hello.log" "$OUT/G_gcs.log" \
+  "hello_rid joined system 1 :: modlog('autopilot is system 1, joining it as component 236')" \
+  "it printed LOCATION from 1/1 :: modlog('1/1 LOCATION')" \
+  "it printed the GCS's broadcast OPERATOR_ID :: modlog('255/190 OPERATOR_ID')" \
+  "PX4 armed with COM_ARM_ODID 2 :: R['arm1'] == 'ACCEPTED'"
+head -30 "$OUT/G_hello.log"; cat "$OUT/G_gcs.log"
 stop_all
 
 exit $RC
