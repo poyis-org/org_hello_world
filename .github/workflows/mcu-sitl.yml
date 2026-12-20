@@ -1,0 +1,149 @@
+name: MCU MAVLink component on PX4 v1.17.0 and ArduCopter 4.6.3 SITL
+
+on:
+  push:
+    branches: [claude/project-thread-yllf1w]
+    paths: ["mavlink-examples/mcu/**", "mavlink-examples/ci/mcu_*.sh", ".github/workflows/mcu-sitl.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PX4_DIR: /home/runner/PX4-Autopilot
+  C_LIBRARY_REV: d1beb068135e069d3fe28a53fc171700a632e06a   # c_library_v2 for mavlink 33af200 (PX4 v1.17.0)
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchains
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - name: c_library_v2 at the PX4 v1.17.0 revision
+        run: |
+          git init -q mavlink-examples/mcu/c_library_v2
+          cd mavlink-examples/mcu/c_library_v2
+          git fetch -q --depth 1 https://github.com/mavlink/c_library_v2.git "$C_LIBRARY_REV"
+          git checkout -q FETCH_HEAD && git log -1 --format='%h %cd %s'
+      - name: Build on the PC and run the unit tests
+        working-directory: mavlink-examples/mcu
+        run: |
+          gcc --version | head -1
+          make all
+          ./test_component
+      - name: Cross-compile for Cortex-M3
+        working-directory: mavlink-examples/mcu/mps2
+        run: |
+          arm-none-eabi-gcc --version | head -1
+          make MAVLINK_DIR=../c_library_v2
+          for f in component hello_component; do
+            echo "== $f: biggest symbols"
+            arm-none-eabi-nm --size-sort -S -t d "$f.elf" | tail -12
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcu-bin
+          path: |
+            mavlink-examples/mcu/component
+            mavlink-examples/mcu/hello_component
+            mavlink-examples/mcu/mps2/*.elf
+          retention-days: 3
+
+  build-px4:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CCACHE_DIR: /home/runner/.ccache
+    steps:
+      - name: Clone PX4 v1.17.0
+        run: >
+          git clone --recursive --depth 1 --shallow-submodules
+          --branch v1.17.0 https://github.com/PX4/PX4-Autopilot.git "$PX4_DIR"
+      - name: Install build tools (SITL only, no Gazebo)
+        run: |
+          bash "$PX4_DIR/Tools/setup/ubuntu.sh" --no-nuttx --no-sim-tools
+          sudo apt-get install -y bc
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-px4-v1.17.0-${{ github.run_id }}
+          restore-keys: ccache-px4-v1.17.0-
+      - name: Build PX4 SITL
+        run: make -C "$PX4_DIR" px4_sitl
+      - name: Package build
+        run: tar czf px4-sitl.tgz -C "$PX4_DIR" build/px4_sitl_default/bin build/px4_sitl_default/etc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: px4-sitl-build
+          path: px4-sitl.tgz
+          retention-days: 3
+
+  px4:
+    needs: [firmware, build-px4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: px4-sitl-build
+          path: /home/runner
+      - uses: actions/download-artifact@v4
+        with:
+          name: mcu-bin
+          path: mavlink-examples/mcu
+      - name: Unpack and install
+        run: |
+          mkdir -p "$PX4_DIR" && tar xzf /home/runner/px4-sitl.tgz -C "$PX4_DIR"
+          chmod +x mavlink-examples/mcu/component mavlink-examples/mcu/hello_component
+          sudo apt-get update && sudo apt-get install -y socat qemu-system-arm
+          qemu-system-arm --version | head -1
+          python3 -m pip install --break-system-packages pymavlink
+          python3 -m pip list 2>/dev/null | grep -i pymavlink
+      - name: Run against PX4 SITL
+        run: bash mavlink-examples/ci/mcu_px4.sh
+      - name: Summary
+        if: always()
+        run: grep -hE "PASS|FAIL|done," /tmp/mcu-out/*_gcs.log | sed 's/^/    /' || true
+
+  ardupilot:
+    needs: firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      AP_DIR: /home/runner/ardupilot
+      AP_REF: Copter-4.6.3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mcu-bin
+          path: mavlink-examples/mcu
+      - name: Clone ArduPilot
+        run: |
+          git clone --depth 1 --branch "$AP_REF" https://github.com/ArduPilot/ardupilot.git "$AP_DIR"
+          cd "$AP_DIR"
+          for m in modules/waf modules/mavlink modules/DroneCAN/DSDL modules/DroneCAN/pydronecan modules/DroneCAN/dronecan_dsdlc modules/DroneCAN/libcanard modules/littlefs modules/lwip modules/Micro-XRCE-DDS-Client modules/Micro-CDR; do
+            if git config -f .gitmodules --get-regexp path | grep -q " $m$"; then git submodule update --init --recursive --depth 1 "$m"; else echo "skip $m (not in this tag)"; fi
+          done
+          grep THISFIRMWARE ArduCopter/version.h
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python build tools
+        run: pip install empy==3.3.4 pexpect future lxml dronecan pymavlink setuptools
+      - name: Build ArduCopter SITL
+        run: |
+          cd "$AP_DIR"
+          ./waf configure --board sitl
+          ./waf copter
+      - name: Tools for the test
+        run: |
+          sudo apt-get update && sudo apt-get install -y socat qemu-system-arm
+          chmod +x mavlink-examples/mcu/component mavlink-examples/mcu/hello_component
+      - name: Run against ArduCopter SITL
+        run: bash mavlink-examples/ci/mcu_ap.sh
+      - name: Summary
+        if: always()
+        run: grep -hE "PASS|FAIL|done," /tmp/mcu-out/*_gcs.log | sed 's/^/    /' || true
