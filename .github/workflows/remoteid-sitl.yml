@@ -1,0 +1,141 @@
+name: Remote ID examples on PX4 v1.17.0 and ArduCopter 4.6.3 SITL
+
+on:
+  push:
+    branches: [claude/project-thread-xv81z4]
+    paths: ["mavlink-examples/remoteid/**", "mavlink-examples/ci/rid_*", ".github/workflows/remoteid-sitl.yml"]
+  workflow_dispatch:
+    inputs:
+      px4:
+        description: "run the PX4 job"
+        default: "true"
+      ardupilot:
+        description: "run the ArduPilot job"
+        default: "true"
+
+permissions:
+  contents: read
+
+env:
+  PX4_DIR: /home/runner/PX4-Autopilot
+  C_LIBRARY_REV: d1beb068135e069d3fe28a53fc171700a632e06a   # c_library_v2 for mavlink 33af200 (PX4 v1.17.0)
+  ODID_CORE_REV: 9af94af                                    # opendroneid-core-c, 2026-11-28
+
+jobs:
+  encoder:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: opendroneid-core-c and c_library_v2
+        run: |
+          git clone -q https://github.com/opendroneid/opendroneid-core-c.git /tmp/odid
+          git -C /tmp/odid checkout -q "$ODID_CORE_REV" && git -C /tmp/odid log -1 --format='%h %cd %s'
+          git init -q /tmp/clib && cd /tmp/clib
+          git fetch -q --depth 1 https://github.com/mavlink/c_library_v2.git "$C_LIBRARY_REV" && git checkout -q FETCH_HEAD
+      - name: Build the reference harness
+        working-directory: mavlink-examples/remoteid
+        run: |
+          gcc -O1 -w -I /tmp/odid/libopendroneid -I /tmp/odid/libmav2odid -I /tmp/clib \
+            odid_harness.c /tmp/odid/libopendroneid/opendroneid.c /tmp/odid/libmav2odid/mav2odid.c -lm -o odid_harness
+      - name: Compare odid_encode.py with core-c
+        working-directory: mavlink-examples/remoteid
+        run: ODID_HARNESS=./odid_harness python3 test_odid_encode.py
+
+  build-px4:
+    if: github.event_name == 'push' || github.event.inputs.px4 == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CCACHE_DIR: /home/runner/.ccache
+    steps:
+      - name: Clone PX4 v1.17.0
+        run: >
+          git clone --recursive --depth 1 --shallow-submodules
+          --branch v1.17.0 https://github.com/PX4/PX4-Autopilot.git "$PX4_DIR"
+      - name: Install build tools (SITL only, no Gazebo)
+        run: |
+          bash "$PX4_DIR/Tools/setup/ubuntu.sh" --no-nuttx --no-sim-tools
+          sudo apt-get install -y bc
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-px4-v1.17.0-${{ github.run_id }}
+          restore-keys: ccache-px4-v1.17.0-
+      - name: Build PX4 SITL
+        run: make -C "$PX4_DIR" px4_sitl
+      - name: Package build
+        run: tar czf px4-sitl.tgz -C "$PX4_DIR" build/px4_sitl_default/bin build/px4_sitl_default/etc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: px4-sitl-build
+          path: px4-sitl.tgz
+          retention-days: 3
+
+  px4:
+    needs: build-px4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: px4-sitl-build
+          path: /home/runner
+      - name: Unpack and install
+        run: |
+          mkdir -p "$PX4_DIR" && tar xzf /home/runner/px4-sitl.tgz -C "$PX4_DIR"
+          sudo apt-get update && sudo apt-get install -y socat
+          python3 -m pip install --break-system-packages pymavlink
+          python3 -m pip list 2>/dev/null | grep -i pymavlink
+      - name: Run against PX4 SITL
+        run: bash mavlink-examples/ci/rid_px4.sh
+      - name: Summary
+        if: always()
+        run: cat /tmp/rid-out/checks.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rid-px4-logs
+          path: /tmp/rid-out
+          retention-days: 7
+
+  ardupilot:
+    if: github.event_name == 'push' || github.event.inputs.ardupilot == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      AP_DIR: /home/runner/ardupilot
+      AP_REF: Copter-4.6.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone ArduPilot
+        run: |
+          git clone --depth 1 --branch "$AP_REF" https://github.com/ArduPilot/ardupilot.git "$AP_DIR"
+          cd "$AP_DIR"
+          for m in modules/waf modules/mavlink modules/DroneCAN/DSDL modules/DroneCAN/pydronecan modules/DroneCAN/dronecan_dsdlc modules/DroneCAN/libcanard modules/littlefs modules/lwip modules/Micro-XRCE-DDS-Client modules/Micro-CDR; do
+            if git config -f .gitmodules --get-regexp path | grep -q " $m$"; then git submodule update --init --recursive --depth 1 "$m"; else echo "skip $m (not in this tag)"; fi
+          done
+          grep THISFIRMWARE ArduCopter/version.h
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python build tools
+        run: pip install empy==3.3.4 pexpect future lxml dronecan pymavlink setuptools
+      - name: Build ArduCopter SITL
+        run: |
+          cd "$AP_DIR"
+          ./waf configure --board sitl | grep -i -E "opendroneid|board" || true
+          ./waf copter
+      - name: Tools for the test
+        run: sudo apt-get update && sudo apt-get install -y socat
+      - name: Run against ArduCopter SITL
+        run: bash mavlink-examples/ci/rid_ap.sh
+      - name: Summary
+        if: always()
+        run: cat /tmp/rid-out/checks.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rid-ap-logs
+          path: /tmp/rid-out
+          retention-days: 7
